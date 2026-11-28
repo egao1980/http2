@@ -327,6 +327,28 @@ the data."))
   (:documentation
    "Collects all data payloads parts to one octet array (unless diverted)."))
 
+(defun %append-body (stream data start end)
+  "Append DATA[START, END) to STREAM's BODY: an adjustable octet vector with a
+   fill pointer, grown by doubling, so a body of N octets costs O(N) copying.
+   (CONCATENATE of the whole body per DATA frame was quadratic.)"
+  (let* ((n (- end start))
+         (body (get-body stream)))
+    (when (or (null body) (not (array-has-fill-pointer-p body)))
+      ;; First frame, or a body someone set as a plain vector.
+      (let ((old (or body #())))
+        (setf body (make-array (max 1024 (* 2 (+ (length old) n)))
+                               :element-type '(unsigned-byte 8)
+                               :adjustable t :fill-pointer (length old)))
+        (replace body old)
+        (setf (get-body stream) body)))
+    (let ((fill (fill-pointer body)))
+      (when (> (+ fill n) (array-dimension body 0))
+        (setf body (adjust-array body (max (* 2 (array-dimension body 0)) (+ fill n)))
+              (get-body stream) body))
+      (setf (fill-pointer body) (+ fill n))
+      (replace body data :start1 fill :start2 start :end2 end))
+    body))
+
 (defclass text-collecting-stream ()
   ((text :accessor get-text :initarg :text))
   (:default-initargs :text nil)
@@ -418,10 +440,7 @@ frame from START to END.")
 Credit the unpadded octets actually consumed. (LENGTH DATA) is the whole
 buffer, which is larger than this slice when several frames share it, and is
 0 for an empty DATA frame — a WINDOW_UPDATE of 0 is illegal (§6.9)."
-    (setf (get-body stream)
-          (concatenate '(vector (unsigned-byte 8))
-                       (get-body stream)
-                       (subseq data start end)))
+    (%append-body stream data start end)
     (with-slots (connection) stream
       (send-read-window-update connection stream (- end start)))))
 
