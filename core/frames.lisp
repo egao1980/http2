@@ -233,7 +233,8 @@ Apart from name and documentation, each frame type keeps this:
    :receive-fn (let ((type type))
                  (lambda (stream-or-connection flags)
                    (declare (ignore stream-or-connection))
-                   (lambda (connection data)
+                   (lambda (connection data start size)
+                     (declare (ignore start size))
                      (handle-undefined-frame connection type flags data)
                      (values
                       #'parse-frame-header 9))))))
