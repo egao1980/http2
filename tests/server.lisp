@@ -23,8 +23,10 @@
   (funcall predicate))
 
 (deftest stop-ends-connection-threads ()
-  "STOP of a threaded server ends the threads of the connections it accepted.
-They used to outlive it, blocked in a read (ws-backend-websocket-driver#17)."
+  "STOP of a threaded server ends its listener thread and the threads of the
+connections it accepted, and returns once they are gone. They used to outlive
+it: connection threads blocked in a read on every OS, the listener blocked in
+accept on Windows (ws-backend-websocket-driver#17)."
   (multiple-value-bind (server url)
       (start 0 :host "127.0.0.1" :dispatcher 'http2/server::detached-threaded-dispatcher)
     (let ((client nil)
@@ -39,6 +41,28 @@ They used to outlive it, blocked in a read (ws-backend-websocket-driver#17)."
              (setf threads (mapcar #'car (http2/server::get-workers server)))
              (stop server)
              (is (null (http2/server::get-workers server)))
-             (is (notany #'bt:thread-alive-p threads)))
+             (is (notany #'bt:thread-alive-p threads))
+             (is (not (bt:thread-alive-p (http2/server::get-thread server)))))
         (when client (usocket:socket-close client))
         (when (member server http2/server::*servers*) (stop server))))))
+
+(deftest wake-listener-ends-an-accept ()
+  "WAKE-LISTENER makes a listener blocked in accept return, as STOP needs
+where the interrupt of DESTROY-THREAD waits for accept (SBCL on Windows)."
+  (let* ((listener (usocket:socket-listen "127.0.0.1" 0 :reuse-address t))
+         (dispatcher (make-instance 'http2/server::detached-threaded-dispatcher))
+         (accepted nil)
+         (thread (bt:make-thread
+                  (lambda ()
+                    (let ((socket (usocket:socket-accept listener)))
+                      (setf accepted t)
+                      (usocket:socket-close socket)))
+                  :name "wake-listener test")))
+    (unwind-protect
+         (progn
+           (setf (http2/server::get-listening-address dispatcher)
+                 (multiple-value-list (usocket:get-local-name listener)))
+           (http2/server::wake-listener dispatcher)
+           (is (http2/server::wait-for-thread-end thread 5))
+           (is accepted))
+      (usocket:socket-close listener))))
