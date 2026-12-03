@@ -34,7 +34,12 @@ Each dispatching method needs to implement DO-NEW-CONNECTION."
    (shut-down :accessor get-shut-down :initarg :shut-down
               :initform nil
               :documentation
-              "If set, server should shut down as soon as possible."))
+              "If set, server should shut down as soon as possible.")
+   (listening-address :accessor get-listening-address :initform nil
+                      :documentation
+                      "(HOST PORT) of the listening socket, from
+USOCKET:GET-LOCAL-NAME. STOP-SERVER connects there to wake a listener
+thread blocked in accept."))
   (:default-initargs :name "HTTP/2 server"))
 
 (defmethod print-object ((server detached-server-mixin) out)
@@ -57,6 +62,8 @@ Each dispatching method needs to implement DO-NEW-CONNECTION."
   (:method ((dispatcher detached-server-mixin) socket)
     (with-slots (thread name) dispatcher
       (setf (get-url dispatcher) (url-from-socket socket *vanilla-host* (get-tls dispatcher))
+            (get-listening-address dispatcher) (multiple-value-list
+                                                (usocket:get-local-name socket))
             thread (bordeaux-threads:make-thread
                     (lambda () (log-dispatcher-event dispatcher "starting") (call-next-method))
                     :name name)))

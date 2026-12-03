@@ -428,10 +428,39 @@ wrapper over START that cannot be customized."
      (setf *servers* (remove server *servers*))))
   server)
 
+(defun wait-for-thread-end (thread timeout)
+  "True when THREAD finishes within TIMEOUT seconds."
+  (loop with deadline = (+ (get-internal-real-time)
+                           (* timeout internal-time-units-per-second))
+        while (and (bt:thread-alive-p thread)
+                   (< (get-internal-real-time) deadline))
+        do (sleep 0.01))
+  (not (bt:thread-alive-p thread)))
+
+(defun wake-listener (dispatcher)
+  "Connect to the listening socket of DISPATCHER and hang up, so a listener
+thread blocked in accept returns to Lisp."
+  (destructuring-bind (&optional host port) (get-listening-address dispatcher)
+    (when port
+      (let ((host (if (and (vectorp host) (every #'zerop host))
+                      (if (= 16 (length host)) "::1" "127.0.0.1")
+                      host)))
+        (handler-case (usocket:socket-close (usocket:socket-connect host port :timeout 1))
+          ;; The listener closed its socket meanwhile: it is no longer in accept.
+          (usocket:socket-error () nil))))))
+
 (defmethod stop-server ((dispatcher detached-server-mixin))
   ;; TODO: does it work for non-sbcl lisps? As in "implementation-defined" note
   ;; in the doc of destroy-thread.
-  (bordeaux-threads:destroy-thread  (get-thread dispatcher)))
+  ;;
+  ;; Where a blocking foreign call defers the interrupt until it returns
+  ;; (SBCL on Windows), the listener stays in accept: one connection wakes it
+  ;; so it ends. Then wait for it, so STOP returns with the listener gone.
+  (let ((thread (get-thread dispatcher)))
+    (bordeaux-threads:destroy-thread thread)
+    (unless (wait-for-thread-end thread 0.2)
+      (wake-listener dispatcher)
+      (wait-for-thread-end thread 5))))
 
 
 (defsection @server-reference
