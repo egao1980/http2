@@ -151,8 +151,10 @@ pretending that connection of connection is the same connection is useful."
               :documentation
               "The authority portion of the target URI ([RFC3986], Section 3.2)")
    (path      :accessor get-path      :initarg :path
-              :type string
-              :documentation "The path and query parts of the target URI"))
+              :type (or null string)
+              :documentation "The path and query parts of the target URI.
+NIL until known: the default initarg, and a client stream before it sends
+its request headers."))
   (:default-initargs :window-size 0
    ;;   All streams are initially assigned a non-exclusive dependency on
    ;;   stream 0x0.  Pushed streams (Section 8.2) initially depend on their
@@ -185,12 +187,6 @@ The body is decompressed and either binary or decoded UTF-8 text."))
 (defclass server-stream (http2-stream)
   ()
   (:documentation "Server streams need to track attributes from the client headers such as PATH."))
-
-(defmethod print-object ((stream http2-stream) out)
-  (if *print-escape*
-      (print-unreadable-object (stream out :type t)
-        (format out "#~d ~s ~a" (get-stream-id stream) (get-path stream) (get-state stream)))
-      (format out "Stream #~d ~a ~s ~a" (get-stream-id stream) (get-method stream) (get-path stream) (get-state stream))))
 
 (defsection @base-classes
     (:title "Classes")
