@@ -249,9 +249,13 @@ SETTINGS_INITIAL_WINDOW_SIZE can make a window negative (RFC 9113 §6.9.2)."
 
 (deftype http2-stream-state ()
   "HTTP2 state. Currently a symbol from fixed list, might be a number in future."
-  '(member idle open closed
-    half-closed/local half-closed/remote
-    reserved/local reserved/remote))
+  ;; The stream code in HTTP2/CORE sets and tests these states, so the names
+  ;; are its symbols. Read here unqualified, they would be HTTP2/UTILS
+  ;; symbols, and a Lisp that checks slot types (CCL) rejects every state
+  ;; change of a stream.
+  '(member http2/core::idle open http2/core::closed
+    http2/core::half-closed/local http2/core::half-closed/remote
+    http2/core::reserved/local http2/core::reserved/remote))
 
 
 (defvar *trace-level* 1)

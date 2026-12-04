@@ -44,3 +44,12 @@ types at MAKE-INSTANCE (CCL) rejected it while PATH was typed STRING."
     (is (null (http2/core::get-path stream)))
     (setf (http2/core::get-path stream) "/later")
     (is (equal "/later" (http2/core::get-path stream)))))
+
+(deftest stream-states-are-of-the-state-type ()
+  "The states the stream code sets are of HTTP2-STREAM-STATE, the STATE slot's
+type. They were symbols of another package, so CCL, which checks slot types,
+rejected every state change."
+  (dolist (state '(http2/core::idle open http2/core::closed
+                   http2/core::half-closed/local http2/core::half-closed/remote
+                   http2/core::reserved/local http2/core::reserved/remote))
+    (is (typep state 'http2/utils::http2-stream-state))))
