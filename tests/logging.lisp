@@ -34,3 +34,13 @@
      'something-broke))
   (test-log-response
     (http2/server::log-server-connected (make-instance 'http2/core::dummy-connection))))
+
+(deftest stream-path-may-be-nil ()
+  "A stream made without :PATH keeps the NIL default. Lisps that check slot
+types at MAKE-INSTANCE (CCL) rejected it while PATH was typed STRING."
+  (let ((stream (make-instance 'http2/client:vanilla-client-stream
+                               :connection (make-instance 'http2/core::dummy-connection)
+                               :stream-id 33)))
+    (is (null (http2/core::get-path stream)))
+    (setf (http2/core::get-path stream) "/later")
+    (is (equal "/later" (http2/core::get-path stream)))))
