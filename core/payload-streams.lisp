@@ -311,9 +311,8 @@ Guess encoding and need to gunzip from headers:
   (compile-payload-from-stream mgl-pax:macro) ; in stream-overlay.lisp
   (write-binary-payload function)
   (make-transport-output-stream function) ; in stream-overlay.lisp, fix export
-  (multi-part-data-stream class)
   (http-stream-to-string function)
-  (@accepting-data section))
+  (http2/core::@accepting-data section))
 
 (defmethod initialize-instance :after ((stream constant-output-stream) &key &allow-other-keys)
   (setf (get-output-buffer stream)
@@ -331,7 +330,7 @@ that represent text written to that stream given specified CHARSET, possibly
 compressed.
 
 ```cl-transcript
-(http2/core:compile-payload-from-stream (foo :utf8 nil) (princ \"Hello😃\" foo))
+(http2/stream-overlay:compile-payload-from-stream (foo :utf8 nil) (princ \"Hello😃\" foo))
 => #(72 101 108 108 111 240 159 152 131)
 ```
 "
