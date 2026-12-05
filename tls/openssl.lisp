@@ -3,12 +3,15 @@
 ;;; Absolute paths first: macOS dlopen does not search Homebrew/MacPorts
 ;;; prefixes for a bare leaf name. Prefixes match the probe order in
 ;;; openssl-grovel.lisp so the library matches the groveled headers.
+;;; Unversioned links first: they follow Homebrew's current OpenSSL (now 4),
+;;; the same library cl+ssl loads.
 (define-foreign-library openssl
-  (:darwin (:or "/opt/homebrew/opt/openssl@3/lib/libssl.3.dylib"
+  (:darwin (:or "/opt/homebrew/opt/openssl/lib/libssl.dylib"
+                "/usr/local/opt/openssl/lib/libssl.dylib"
+                "/opt/homebrew/opt/openssl@3/lib/libssl.3.dylib"
                 "/usr/local/opt/openssl@3/lib/libssl.3.dylib"
-                "/opt/homebrew/opt/openssl/lib/libssl.3.dylib"
-                "/usr/local/opt/openssl/lib/libssl.3.dylib"
-                "/opt/local/lib/libssl.3.dylib"
+                "/opt/local/lib/libssl.dylib"
+                (:default "libssl.4")
                 (:default "libssl.3")))
   ;; libssl.so is only present with the -dev package; the runtime is .so.3.
   (:unix (:or "libssl.so.3" "libssl.so"))

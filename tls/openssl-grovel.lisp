@@ -23,10 +23,10 @@
                                                    :ignore-error-status t))))
            (probed (remove nil
                            (mapcar #'include-if
-                                   '("/opt/homebrew/opt/openssl@3/include"
-                                     "/opt/homebrew/opt/openssl/include"
-                                     "/usr/local/opt/openssl@3/include"
+                                   '("/opt/homebrew/opt/openssl/include"
                                      "/usr/local/opt/openssl/include"
+                                     "/opt/homebrew/opt/openssl@3/include"
+                                     "/usr/local/opt/openssl@3/include"
                                      "/opt/local/include"
                                      "/usr/local/include"
                                      "/usr/include"))))
@@ -34,10 +34,10 @@
                              (mapcar (lambda (dir)
                                        (when (probe-file dir)
                                          (format nil "-L~a" dir)))
-                                     '("/opt/homebrew/opt/openssl@3/lib"
-                                       "/opt/homebrew/opt/openssl/lib"
-                                       "/usr/local/opt/openssl@3/lib"
+                                     '("/opt/homebrew/opt/openssl/lib"
                                        "/usr/local/opt/openssl/lib"
+                                       "/opt/homebrew/opt/openssl@3/lib"
+                                       "/usr/local/opt/openssl@3/lib"
                                        "/opt/local/lib"
                                        "/usr/local/lib"))))
            (cflags (append (when (and env-c (plusp (length env-c))) (split-flags env-c))
