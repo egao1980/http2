@@ -83,8 +83,11 @@ ot POLL-DISPATCHER")
                       &rest keys
                       &key
                         (host "127.0.0.1")
+                        (backlog 5)
                       &allow-other-keys)
   "Create a server on HOST and PORT that handles connections using DISPATCH-METHOD.
+
+BACKLOG is the listen backlog of the socket (usocket's default, 5).
 
 Establishes restart KILL-SERVER to close the TCP connection and return.
 
@@ -100,6 +103,7 @@ the dispatcher."
   (restart-case
       (let ((listening-socket (usocket:socket-listen host port
                                                      :reuse-address t
+                                                     :backlog backlog
                                                      :element-type '(unsigned-byte 8))))
         (start-server-on-socket dispatcher listening-socket))
     (kill-server (&optional value) :report "Kill server"
