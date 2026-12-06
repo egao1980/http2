@@ -82,7 +82,7 @@
 
 
 (defsystem "http2"
-  :version "2.1.15"
+  :version "2.1.16"
   :depends-on ("http2/client" "http2/server")
   :components ((:file "overview"))
   :description "HTTP/2 library, including a sample client and server.
@@ -158,6 +158,6 @@ Run these patterns against servers."
   :description "Demo content for the HTTP/2 server."
   :author "Tomáš Zellerin <tomas@zellerin.cz>"
   :serial t
-  :depends-on ("http2/server" "cl-who" "parenscript" "let-over-lambda")
+  :depends-on ("http2/server" "cl-who" "parenscript")
   :pathname "server"
   :components ((:file "demo")))

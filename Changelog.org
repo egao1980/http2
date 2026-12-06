@@ -17,6 +17,9 @@
 - Actually handle stopping in threaded dispatcher thread,
 - Possibly stop the clients of threaded dispatcher
 
+* Changes in 2.1.16
+- http2/server/demo no longer depends on let-over-lambda (unused).
+
 * Changes in 2.1.15
 - CREATE-SERVER and START take :BACKLOG, the listen backlog (default 5,
   usocket's). A burst of connects overflowed the fixed backlog of 5.
