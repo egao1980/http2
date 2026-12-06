@@ -47,7 +47,9 @@ thread blocked in accept."))
     (if *print-escape*
         (print-unreadable-object (server out :type t)
           (format out "~a ~:[(not connected)~;on ~a~]" name url url))
-        (format t "detached server named ~a ~:[(not connected)~;on ~w~]" name url url))))
+        (format out "detached server named ~a ~:[(not connected)~;on ~w~]" name url url))))
+
+(defvar *log-stream*)                    ; logging.lisp gives the value
 
 (defvar *vanilla-host* "localhost")
 
@@ -64,9 +66,13 @@ thread blocked in accept."))
       (setf (get-url dispatcher) (url-from-socket socket *vanilla-host* (get-tls dispatcher))
             (get-listening-address dispatcher) (multiple-value-list
                                                 (usocket:get-local-name socket))
-            thread (bordeaux-threads:make-thread
-                    (lambda () (log-dispatcher-event dispatcher "starting") (call-next-method))
-                    :name name)))
+            thread (let ((log-stream *log-stream*))
+                     (bordeaux-threads:make-thread
+                      (lambda ()
+                        (let ((*log-stream* log-stream))
+                          (log-dispatcher-event dispatcher "starting")
+                          (call-next-method)))
+                      :name name))))
     (values dispatcher socket)))
 
 (defvar *vanilla-server-dispatcher* 'detached-tls-threaded-dispatcher
