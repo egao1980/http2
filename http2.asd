@@ -82,7 +82,7 @@
 
 
 (defsystem "http2"
-  :version "2.1.16"
+  :version "2.1.17"
   :depends-on ("http2/client" "http2/server")
   :components ((:file "overview"))
   :description "HTTP/2 library, including a sample client and server.
@@ -124,7 +124,7 @@ Run these patterns against servers."
 
 (defsystem "http2/tcpip"
   ;; note: it has to depend on cl+ssl
-  :depends-on ("cffi" "mgl-pax" "anaphora" "cl+ssl")
+  :depends-on ("cffi" "mgl-pax" "anaphora" "cl+ssl" "http2/core")
   :defsystem-depends-on ("cffi-grovel")
   :components ((:file "package")
                (:cffi-grovel-file "server/poll-grovel")

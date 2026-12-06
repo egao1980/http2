@@ -17,6 +17,11 @@
 - Actually handle stopping in threaded dispatcher thread,
 - Possibly stop the clients of threaded dispatcher
 
+* Changes in 2.1.17
+- http2/tcpip depends on http2/core. server/tcpip.lisp reads
+  HTTP2/UTILS:MAKE-OCTET-BUFFER, so loading http2/openssl in a fresh image
+  failed with a READ error.
+
 * Changes in 2.1.16
 - http2/server/demo no longer depends on let-over-lambda (unused).
 
