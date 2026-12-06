@@ -32,6 +32,7 @@
   (let ((socket (usocket:socket-accept listening-socket
                                        :element-type '(unsigned-byte 8)))
         (context cl+ssl::*ssl-global-context*)
+        (log-stream *log-stream*)
         (connection (make-connection-object dispatcher)))
     (track-connection dispatcher connection)
     ;; The lock is held until the worker is registered, so a thread that ends
@@ -41,20 +42,21 @@
        (cons
         (bt:make-thread
          (lambda ()
-           (cl+ssl:with-global-context (context)
-             (unwind-protect
-                  (with-standard-handlers ()
-                    (restart-case
-                        (with-open-stream (stream (server-socket-stream socket dispatcher))
-                          (http2/server::process-server-stream stream
-                                                               :connection connection))
-                      (kill-client-connection () nil)))
-               (setf (aref (get-connections dispatcher) (position connection (get-connections dispatcher)))
-                     nil)               ; FIXME:
-               (bt:with-lock-held ((get-workers-lock dispatcher))
-                 (setf (get-workers dispatcher)
-                       (remove (bt:current-thread) (get-workers dispatcher)
-                               :key #'car))))))
+           (let ((*log-stream* log-stream))
+             (cl+ssl:with-global-context (context)
+               (unwind-protect
+                    (with-standard-handlers ()
+                      (restart-case
+                          (with-open-stream (stream (server-socket-stream socket dispatcher))
+                            (http2/server::process-server-stream stream
+                                                                 :connection connection))
+                        (kill-client-connection () nil)))
+                 (setf (aref (get-connections dispatcher) (position connection (get-connections dispatcher)))
+                       nil)             ; FIXME:
+                 (bt:with-lock-held ((get-workers-lock dispatcher))
+                   (setf (get-workers dispatcher)
+                         (remove (bt:current-thread) (get-workers dispatcher)
+                                 :key #'car)))))))
          ;; TODO: peer IP and port to name?
          :name "HTTP2 server thread for connection")
         socket)

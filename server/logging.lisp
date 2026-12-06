@@ -14,7 +14,14 @@ interface.
 
 
 (defvar *log-stream* (make-synonym-stream '*standard-output*)
-  "The stream used for generic logging. ")
+  "The stream used for generic logging.
+
+The listener thread of a detached server and the threads of its connections
+keep the value *LOG-STREAM* has where the server starts, so
+
+    (let ((*log-stream* my-stream)) (start ...))
+
+sends that server's log to MY-STREAM.")
 
 (defsection @logged-events (:title "Logged events")
   "To reduce output clutter and possibly increase speed, you can filter out what is

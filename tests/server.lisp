@@ -66,3 +66,28 @@ where the interrupt of DESTROY-THREAD waits for accept (SBCL on Windows)."
            (is (http2/server::wait-for-thread-end thread 5))
            (is accepted))
       (usocket:socket-close listener))))
+
+(deftest server-threads-keep-log-stream ()
+  "A detached server logs to the *LOG-STREAM* bound where it starts: the
+listener's \"starting\" line, with the server's name on the same line, and the
+connection lines.  The threads used the global value, and PRINT-OBJECT of the
+server wrote its name to *STANDARD-OUTPUT*."
+  (let ((log (make-string-output-stream)))
+    (multiple-value-bind (server url)
+        (let ((*log-stream* log))
+          (start 0 :host "127.0.0.1"
+                   :dispatcher 'http2/server::detached-threaded-dispatcher))
+      (unwind-protect
+           (let ((client (usocket:socket-connect "127.0.0.1" (puri:uri-port url)
+                                                 :element-type '(unsigned-byte 8))))
+             (wait-until (lambda () (http2/server::get-workers server)))
+             (usocket:socket-close client)
+             ;; A connection thread logs Disconnected before it unregisters.
+             (wait-until (lambda () (null (http2/server::get-workers server)))))
+        (stop server))
+      (let* ((text (get-output-stream-string log))
+             (start-line (find-if (lambda (line) (search ": starting" line))
+                                  (uiop:split-string text :separator '(#\Newline)))))
+        (is (search "detached server named HTTP/2 server on" start-line))
+        (is (search "Connected, using" text))
+        (is (search "Disconnected" text))))))

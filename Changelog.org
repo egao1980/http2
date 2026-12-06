@@ -17,6 +17,14 @@
 - Actually handle stopping in threaded dispatcher thread,
 - Possibly stop the clients of threaded dispatcher
 
+* Changes in 2.1.14
+- A detached server logs to the *LOG-STREAM* bound where it starts. Its
+  listener thread and connection threads used the global value (standard
+  output), so a caller could not send one server's log elsewhere.
+- PRINT-OBJECT of a detached server (no escape) writes to its stream. It
+  wrote to T, so the "starting" log line lost the server name to standard
+  output.
+
 * Changes in 2.1.8
 - A stream error in a header block (upper-case field name, bad pseudo-header,
   header list over the limit) no longer stops HPACK decoding halfway. The rest
