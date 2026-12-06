@@ -17,6 +17,10 @@
 - Actually handle stopping in threaded dispatcher thread,
 - Possibly stop the clients of threaded dispatcher
 
+* Changes in 2.1.15
+- CREATE-SERVER and START take :BACKLOG, the listen backlog (default 5,
+  usocket's). A burst of connects overflowed the fixed backlog of 5.
+
 * Changes in 2.1.14
 - A detached server logs to the *LOG-STREAM* bound where it starts. Its
   listener thread and connection threads used the global value (standard

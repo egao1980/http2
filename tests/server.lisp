@@ -91,3 +91,33 @@ server wrote its name to *STANDARD-OUTPUT*."
         (is (search "detached server named HTTP/2 server on" start-line))
         (is (search "Connected, using" text))
         (is (search "Disconnected" text))))))
+
+(defclass idle-dispatcher (http2/server::detached-threaded-dispatcher) ()
+  (:documentation "Listens and never accepts: connects wait in the backlog."))
+
+(defmethod http2/server::start-server-on-socket ((dispatcher idle-dispatcher) socket)
+  (values dispatcher socket))
+
+(deftest create-server-takes-backlog ()
+  "CREATE-SERVER (and START) pass :BACKLOG to the listening socket. The
+backlog was usocket's default, 5: a burst of connects got resets or timeouts
+before the listener accepted them."
+  (multiple-value-bind (dispatcher listener)
+      (http2/server::create-server 0 (make-instance 'idle-dispatcher)
+                                   :host "127.0.0.1" :backlog 64)
+    (declare (ignore dispatcher))
+    (let ((port (usocket:get-local-port listener))
+          (clients nil)
+          (failed 0))
+      (unwind-protect
+           (progn
+             (dotimes (i 30)
+               (handler-case
+                   (push (usocket:socket-connect "127.0.0.1" port
+                                                 :element-type '(unsigned-byte 8)
+                                                 :timeout 2)
+                         clients)
+                 (error () (incf failed))))
+             (is (zerop failed)))
+        (mapc #'usocket:socket-close clients)
+        (usocket:socket-close listener)))))
