@@ -278,7 +278,7 @@ Base class for more detailed errors."))
         (call-next-method)
         (format out "Received error: ~a" (documentation (get-error-name code) 'variable)))))
 
-(define-condition incorrect-frame-size (http-stream-error)
+(define-condition incorrect-priority-frame-size (http-stream-error)
   ()
   (:default-initargs :code +frame-size-error+)
   (:report

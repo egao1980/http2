@@ -337,11 +337,11 @@ first on a stream reprioritize the stream (Section 5.3.3). ;
       (write-priority priority buffer start))
     (lambda (connection data http-stream flags)
       "Read priority frame. Invoke APPLY-STREAM-PRIORITY if priority was present."
-;      (declare (ignore connection))
+      (declare (ignore connection))
       (unless (= 5 (- length start))
         ;;   A PRIORITY frame with a length other than 5 octets MUST be treated as
         ;;   a stream error (Section 5.4.2) of type FRAME_SIZE_ERROR.
-        (connection-error 'incorrect-frame-size connection))
+        (http-stream-error 'incorrect-priority-frame-size http-stream))
       (read-priority data http-stream start)))
 
 (define-frame-type 9 :continuation-frame
