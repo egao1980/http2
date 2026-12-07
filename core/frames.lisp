@@ -643,5 +643,8 @@ FIXME: might be also continuation-frame-header"
     for old-size of-type frame-size = size
     while (> end start)
     do
-       (multiple-value-setq (fn size) (funcall fn connection data start (min end (+ start size))))
+       (multiple-value-setq (fn size)
+         (handler-case
+             (funcall fn connection data start (min end (+ start size)))
+           (http-stream-error (err) (values #'parse-frame-header 9))))
        (incf start old-size)))

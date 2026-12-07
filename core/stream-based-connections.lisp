@@ -54,7 +54,10 @@ May block."
            ((= size read)
             (multiple-value-setq
                 (frame-action size)
-              (funcall frame-action connection buffer 0 size)))
+              (handler-case
+                  (funcall frame-action connection buffer 0 size)
+                (http-stream-error ()
+                  (values #'parse-frame-header 9)))))
            ;; The connection just closes without goaway
            ((and (zerop read) (equal frame-action #'parse-frame-header))
             (return))
