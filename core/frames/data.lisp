@@ -88,7 +88,12 @@ when it is efficient (to prevent small frames).")
 
 Specifically, send data while either
 - they fit full frame and full frame window is open,
-- there are data to flush and they fit the window,  "
+- there are data to flush and they fit the window.
+
+When the stream is to be closed and all data are out, the last frame carries
+END_STREAM; with nothing left to send (an empty body, or one that was a whole
+number of frames) an empty DATA frame does (RFC 9113 §8.1).  Data the window
+does not allow stay queued: a WINDOW_UPDATE sends them (APPLY-WINDOW-SIZE-INCREMENT)."
   (declare (type http2-stream http-stream))
   (loop
     with available-window of-type window-size = (available-window-size http-stream)
@@ -96,24 +101,39 @@ Specifically, send data while either
     and buffer = (get-output-buffer http-stream)
     and offset of-type fixnum = 0
     and flush-mark = (get-flush-mark http-stream)
+    and sent = nil
     with fill-pointer = (fill-pointer buffer)
     for tentative-size = (min peer-frame-size (- fill-pointer offset)) ; how much can we write in one frame
-    while (and (>= available-window peer-frame-size) ; window allows to write full frame
+    while (and (plusp tentative-size)
+               (>= available-window tentative-size) ; window allows the frame
                (or (> flush-mark offset)             ; do not buffer flush data
                    (= tentative-size peer-frame-size)))
     do
-       (write-buffered-frame http-stream buffer offset tentative-size
-                             (and (get-to-close http-stream)
-                                  (= fill-pointer (+ offset tentative-size))))
+       (let ((end (and (get-to-close http-stream)
+                       (= fill-pointer (+ offset tentative-size)))))
+         (write-buffered-frame http-stream buffer offset tentative-size end)
+         (when end (setf (get-to-close http-stream) nil)))
+       (setf sent t)
        (incf offset tentative-size)
-       (decf available-window offset)
+       (decf available-window tentative-size)
     finally
+       (when (and (get-to-close http-stream) (= offset fill-pointer))
+         (write-buffered-frame http-stream buffer offset 0 t)
+         (setf (get-to-close http-stream) nil
+               sent t))
        (when (plusp offset)
          (replace buffer buffer :start1 0 :start2 offset)
          (setf (fill-pointer buffer) (- fill-pointer offset))
-         (setf (get-flush-mark http-stream) (max -1 (- (get-flush-mark http-stream) offset)))
+         (setf (get-flush-mark http-stream) (max -1 (- (get-flush-mark http-stream) offset))))
+       (when sent
          (flush-http2-data (get-connection http-stream)))
        (return (>= available-window peer-frame-size))))
+
+(defun data-pending-p (http-stream)
+  "True when HTTP-STREAM has queued data or a pending END_STREAM."
+  (and (typep http-stream 'buffered-stream)
+       (or (get-to-close http-stream)
+           (plusp (fill-pointer (get-output-buffer http-stream))))))
 
 (defmacro with-buffer-slots (stream &body body)
   `(with-slots (connection peer-window-size state output-buffer) ,stream
@@ -235,12 +255,17 @@ the stream or connection, and possibly calls WINDOW-SIZE-INCREMENT-CALLBACK.")
       (incf peer-window-size increment)
       (when window-size-increment-callback
         (continue-long-write object window-size-increment-callback (get-max-peer-frame-size (get-connection object))))))
-#+nil
-  (:method ((object buffered-stream) increment)
-    (with-slots (window-size-increment-callback peer-window-size) object
-      (incf peer-window-size increment)
-      (when (and (send-available-data object) window-size-increment-callback)
-        (funcall window-size-increment-callback)))))
+  (:method :after ((object buffered-stream) increment)
+    "Queued data the window held back go out now."
+    (declare (ignore increment))
+    (when (data-pending-p object)
+      (send-available-data object)))
+  (:method :after ((object http2-connection) increment)
+    "A connection WINDOW_UPDATE can unblock any stream."
+    (declare (ignore increment))
+    (dolist (stream (get-streams object))
+      (when (data-pending-p stream)
+        (send-available-data stream)))))
 
 (defun account-read-window-contribution (connection stream length)
   "Update window size when we receive data."
