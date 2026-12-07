@@ -98,6 +98,12 @@ Specifically, send data while either
     and flush-mark = (get-flush-mark http-stream)
     with fill-pointer = (fill-pointer buffer)
     for tentative-size = (min peer-frame-size (- fill-pointer offset)) ; how much can we write in one frame
+    initially (when (and (get-to-close http-stream)
+                         (not (member (get-state http-stream) '(closed half-closed/local)))
+                         (zerop (- fill-pointer offset)))
+                ;; No data to send, and close needed
+                (write-buffered-frame http-stream buffer offset 0 t)
+                (return t))
     while (and (>= available-window peer-frame-size) ; window allows to write full frame
                (or (> flush-mark offset)             ; do not buffer flush data
                    (= tentative-size peer-frame-size)))
