@@ -299,8 +299,8 @@ optionally provides CONTENT with CONTENT-TYPE."
 new stream is requested, allows scheduled or other asynchronous writes, and
 optionally prints activities."))
 
-(defclass vanilla-server-stream (server-stream routing-mixin vanilla-http2-stream
-                                 fallback-all-is-ascii
+(defclass vanilla-server-stream (server-stream routing-mixin fallback-all-is-ascii
+  vanilla-http2-stream
                                  logging-stream-mixin)
   ()
   (:documentation
