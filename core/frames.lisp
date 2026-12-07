@@ -646,5 +646,5 @@ FIXME: might be also continuation-frame-header"
        (multiple-value-setq (fn size)
          (handler-case
              (funcall fn connection data start (min end (+ start size)))
-           (http-stream-error (err) (values #'parse-frame-header 9))))
+           (http-stream-error () (values #'parse-frame-header 9))))
        (incf start old-size)))
