@@ -284,6 +284,11 @@ Base class for more detailed errors."))
   (:report
    "We received a PRIORITY frame with a length other than 5 octets (Section 5.4.2)"))
 
+(define-condition incorrect-ack-frame-size (connection-error)
+  ()
+  (:default-initargs :code +frame-size-error+)
+  (:report "Ack settings frame must be empty."))
+
 (define-condition incorrect-rst-frame-size (connection-error)
   ()
   (:default-initargs :code +frame-size-error+)

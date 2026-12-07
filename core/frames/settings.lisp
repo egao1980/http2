@@ -105,7 +105,7 @@ recieved order."
       (cond
         ((get-flag flags :ack)
          (when (plusp length)
-           (error "Ack settings frame must be empty. We should close connection."))
+           (connection-error 'incorrect-ack-frame-size connection))
          (peer-acks-settings connection))
         (t
          (unless (zerop (mod length 6))
