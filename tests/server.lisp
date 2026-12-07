@@ -121,3 +121,26 @@ before the listener accepted them."
              (is (zerop failed)))
         (mapc #'usocket:socket-close clients)
         (usocket:socket-close listener)))))
+
+(cffi:defcfun ("SSL_CTX_get_verify_mode" %ssl-ctx-get-verify-mode) :int (ctx :pointer))
+
+(deftest client-verify-sets-context ()
+  "A TLS threaded dispatcher can ask for a client certificate (mutual TLS).
+
+:CLIENT-VERIFY :OPTIONAL asks and verifies one if sent (SSL_VERIFY_PEER);
+:REQUIRED also fails a handshake without one (| FAIL_IF_NO_PEER_CERT).
+NIL (the default) asks for none."
+  (cl+ssl:ensure-initialized)
+  (let ((ca (namestring (asdf:system-relative-pathname "http2" "tests/client-ca.pem"))))
+    (loop for (verify expected) in '((nil 0) (:optional 1) (:required 3))
+          do (let ((ctx (http2/server/threaded::make-cl+ssl-h2-context
+                         (make-instance 'tls-threaded-dispatcher
+                                        :client-verify verify
+                                        :client-ca-file (and verify ca)))))
+               (unwind-protect
+                    (is (= expected (%ssl-ctx-get-verify-mode ctx))
+                        "~S: verify mode ~D" verify expected)
+                 (cl+ssl:ssl-ctx-free ctx))))
+    (signals error
+      (http2/server/threaded::make-cl+ssl-h2-context
+       (make-instance 'tls-threaded-dispatcher :client-verify :required)))))

@@ -17,6 +17,11 @@
 - Actually handle stopping in threaded dispatcher thread,
 - Possibly stop the clients of threaded dispatcher
 
+* Changes in 2.1.19
+- TLS-THREADED-DISPATCHER takes :CLIENT-VERIFY (NIL, :OPTIONAL, :REQUIRED)
+  and :CLIENT-CA-FILE: the threaded server can ask for and check client
+  certificates (mutual TLS).  A session id context is set when it does.
+
 * Changes in 2.1.18
 - Closing a payload output stream always ends the HTTP/2 stream: an empty
   body, or one that is a whole number of frames, now gets an empty DATA
