@@ -18,7 +18,12 @@
           (vector-push-extend connection connections)))))
 
 (defclass tls-threaded-dispatcher (tls-dispatcher-mixin threaded-dispatcher)
-  ())
+  ((client-verify  :reader get-client-verify  :initarg :client-verify)
+   (client-ca-file :reader get-client-ca-file :initarg :client-ca-file))
+  (:default-initargs :client-verify nil :client-ca-file nil)
+  (:documentation "CLIENT-VERIFY: NIL (no client certificate asked), :OPTIONAL (asked and
+verified when sent) or :REQUIRED (a handshake without one fails).  CLIENT-CA-FILE:
+PEM file of the CAs a client certificate must chain to; needed with CLIENT-VERIFY."))
 
 (defclass detached-tls-threaded-dispatcher (detached-server-mixin tls-threaded-dispatcher)
   ())
@@ -142,15 +147,40 @@ events)."))
              (return +ssl-tlsext-err-ok+)
         finally (return +ssl-tlsext-err-alert-fatal+)))
 
+(cffi:defcfun ("SSL_CTX_set_session_id_context" %ssl-ctx-set-session-id-context) :int
+  (ctx :pointer)
+  (sid :pointer)
+  (length :unsigned-int))
+
+(defun %set-session-id-context (ctx)
+  "With client certificates, a resumed session must come from this server:
+  OpenSSL refuses to resume without a session id context."
+  (cffi:with-foreign-string ((sid length) "http2" :null-terminated-p nil)
+    (%ssl-ctx-set-session-id-context ctx sid length)))
+
+(defun %client-verify-mode (verify)
+  (ecase verify
+    ((nil) cl+ssl:+ssl-verify-none+)
+    (:optional cl+ssl:+ssl-verify-peer+)
+    (:required (logior cl+ssl:+ssl-verify-peer+
+                       cl+ssl:+ssl-verify-fail-if-no-peer-cert+))))
+
 (defun make-cl+ssl-h2-context (dispatcher)
-  "SSL_CTX via cl+ssl with ALPN h2. Used by the threaded server (no grovel)."
-  (declare (ignore dispatcher))
-  (let ((ctx (cl+ssl:make-context
-              :verify-mode cl+ssl:+ssl-verify-none+
-              :verify-location nil
-              :min-proto-version #x0303))) ; TLS1_2_VERSION
-    (%ssl-ctx-set-alpn-select-cb ctx (cffi:callback select-h2-alpn) (cffi:null-pointer))
-    ctx))
+  "SSL_CTX via cl+ssl with ALPN h2. Used by the threaded server (no grovel).
+A TLS-THREADED-DISPATCHER's CLIENT-VERIFY and CLIENT-CA-FILE set client
+certificate checks (mutual TLS)."
+  (let* ((tls-p (typep dispatcher 'tls-threaded-dispatcher))
+         (verify (and tls-p (get-client-verify dispatcher)))
+         (ca-file (and tls-p (get-client-ca-file dispatcher))))
+    (when (and verify (null ca-file))
+      (error "Client certificate checks (~S) need :CLIENT-CA-FILE" verify))
+    (let ((ctx (cl+ssl:make-context
+                :verify-mode (%client-verify-mode verify)
+                :verify-location (and ca-file (namestring ca-file))
+                :min-proto-version #x0303))) ; TLS1_2_VERSION
+      (%ssl-ctx-set-alpn-select-cb ctx (cffi:callback select-h2-alpn) (cffi:null-pointer))
+      (when verify (%set-session-id-context ctx))
+      ctx)))
 
 "For a TLS server wrap the global context."
 (defmethod http2/server::start-server-on-socket ((server tls-threaded-dispatcher) socket)
