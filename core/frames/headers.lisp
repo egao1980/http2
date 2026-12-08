@@ -1,4 +1,4 @@
-;;;; Copyright (C) 2023-2025 by Tomas Zellerin
+;;;; Copyright (C) 2023-2026 by Tomas Zellerin
 
 (in-package http2/core)
 
@@ -248,6 +248,8 @@ At the beginning, invoke APPLY-STREAM-PRIORITY if priority was present."
                        (replace buffer headers :start1 start)))
                  headers priority)))
 
+(defparameter *known-pseudoheaders* '(":status" ":path"))
+
 (defun read-and-add-headers (data http-stream start end flags header-flags)
   "Read http headers from payload in DATA, starting at START.
 
@@ -260,21 +262,37 @@ continuation flags, if any, so must be separate."
   ;; FIXME: add handler for failure to read full header.
   (let* ((connection (get-connection http-stream))
          (end-headers (get-flag flags :end-headers))
+         (error-code)
          (to-backtrace
            (handler-bind
                ;; Turn all errors during decompression to decompression
-               ;; errors. The exception is header error, where decompression was
-               ;; fine but there was a higher level issue.
+               ;; errors.
                ((error (lambda (e)
-                         (unless (typep e 'header-error)
-                           (connection-error 'decompression-failed connection :internal-error e)))))
+                         (connection-error 'decompression-failed connection :internal-error e))))
              (do-decoded-headers (lambda (name value)
-                                   (when (and (stringp name) (some 'upper-case-p name))
-                                     (http-stream-error 'lowercase-header-field-name
-                                                        http-stream
-                                                        :name name :value value))
-                                   (add-header connection http-stream name value))
+                                   ;; Generally unacceptable chars and too long
+                                   ;; strings are handled by hpack code, but chars on wrong position needs to be checked here.
+                                   ;; Process all headers before reporting
+                                   (cond
+                                     ((and (stringp name) (eql (aref name 0) #\:)
+                                           (stringp value)
+                                           (member name *known-pseudoheaders* :test 'string-equal))
+                                      (add-header connection http-stream (intern (subseq name 1) 'keyword) value))
+                                     ((and (stringp name) (position #\: name))
+                                      (setf error-code 'colon-in-field-name))
+                                     ((typep name 'invalid-string)
+                                      (setf error-code (http2/hpack::invalid-string-reason name)))
+                                     ((typep value 'invalid-string)
+                                      (setf error-code (http2/hpack::invalid-string-reason value)))
+                                     ((and (stringp value) (plusp (length value))
+                                           (position (char-code (aref value (1- (length value)))) #(#x20 9)))
+                                      (setf error-code 'field-value-ends-with-whitespace))
+                                     ((and (stringp value) (plusp (length value))
+                                           (position (char-code (aref value 0)) #(#x20 9)))
+                                      (setf error-code 'field-value-starts-with-whitespace))
+                                     (t (add-header connection http-stream name value))))
                (get-decompression-context connection) data start end))))
+    (when error-code (http-stream-error error-code http-stream))
     (cond
       ((and end-headers to-backtrace)
        (connection-error 'incomplete-header connection :octets (subseq data to-backtrace end)))

@@ -355,6 +355,18 @@ Base class for more detailed errors."))
    treated as a stream error of type PROTOCOL_ERROR.")
   (:report "Header name has an uppercase letter. This is not allowed for HTTP/2."))
 
+(define-condition colon-in-field-name (header-error)
+  ()
+  (:documentation
+   "With the exception of pseudo-header fields (Section 8.3), which have a name that starts with a single colon, field names MUST NOT include a colon.")
+  (:report "Header name with a colon."))
+
+(define-condition field-value-starts-with-whitespace (header-error)
+  ()
+  (:documentation
+   "A field value MUST NOT start or end with an ASCII whitespace character (ASCII SP or HTAB, 0x20 or 0x09)")
+  (:report "Field value starts with a whitespace."))
+
 (define-condition missing-pseudo-header (header-error)
   ()
   (:report "Pseudo-header :status is missing.")
