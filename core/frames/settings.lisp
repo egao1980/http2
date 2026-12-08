@@ -33,11 +33,10 @@ sends 0x4876), so ignore it quietly."
     (declare (ignore connection name value)))
 
   (:method (connection (name (eql :header-table-size)) value)
+    "RFC 9113 §6.5.2: the peer's decoder table size limits the table our encoder
+uses (the compression context), not our decoder."
     (declare (type (unsigned-byte 32) value))
-    (let ((context (get-decompression-context connection)))
-      (when (< value (the (unsigned-byte 32) (get-dynamic-table-size context)))
-        (update-dynamic-table-size context value))
-      (push value (get-updates-needed context))))
+    (update-dynamic-table-size (get-compression-context connection) value))
 
   (:method (connection (name (eql :initial-window-size)) value)
     (declare (type (unsigned-byte 32) value))

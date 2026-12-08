@@ -11,7 +11,9 @@
                                       "trivial-utf-8"
                                       "chipz"
                                       "mgl-pax"
-                                      "cl+ssl")
+                                      "cl+ssl"
+                                      (:version "encoding-protocol" "0.7.0")
+                                      "encoding-protocol/hpack")
   :components ((:file "package")
                (:module "core"
                 :components ((:file "utils")
@@ -82,7 +84,7 @@
 
 
 (defsystem "http2"
-  :version "2.1.17"
+  :version "2.2.0"
   :depends-on ("http2/client" "http2/server")
   :components ((:file "overview"))
   :description "HTTP/2 library, including a sample client and server.
