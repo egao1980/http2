@@ -26,7 +26,8 @@ maximum header size limit."
   (do-decoded-headers function)
   (*max-string-size* variable)
   (decode-error condition)
-  (compute-header-size function))
+  (compute-header-size function)
+  (invalid-string type))
 
 (defsection @hpack-encode (:title "Encoding headers to send")
   (compile-headers function)
