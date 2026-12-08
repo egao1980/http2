@@ -99,9 +99,11 @@ SPLITS sets where the data are split.
     (http2/tests/support:with-dummy-stream (dummy) (http2/core::read-and-add-headers #(128) dummy 0 1 0 0))))
 
 (deftest authority ()
-  "Header name from indexed without value gives an error. "
-  (signals http2/core::decompression-failed
-    (http2/tests/support:with-dummy-stream (dummy) (http2/core::read-and-add-headers #(129) dummy 0 1 0 0))))
+  "Static entry 1 is :authority with an empty value (RFC 7541 Appendix A): it
+decodes. Whether an empty authority is acceptable is for the request checks."
+  (http2/tests/support:with-dummy-stream (dummy)
+    (http2/core::read-and-add-headers #(129) dummy 0 1 4 0)
+    (is (equal '((:authority . "")) (http2/core::get-headers dummy)))))
 
 (deftest bad-header ()
   "An upper-case header name is a stream error, signalled at the end of the
@@ -205,3 +207,18 @@ to its end first, so the connection stays usable."
          (signals http2/core::too-large-headers (read-block block-1 bad))
          (read-block block-2 good)
          (is (equal '(("x-after" . "3")) (http2/core::get-headers good))))))))
+
+(deftest peer-header-table-size-limits-our-encoder ()
+  "The peer's SETTINGS_HEADER_TABLE_SIZE limits the table our encoder uses, and
+the next header block we send starts with the size update (RFC 9113 §6.5.2,
+RFC 7541 §4.2). Our decoder keeps the size we announced."
+  (http2/tests/support:with-dummy-stream (dummy)
+    (let ((connection (http2/core::get-connection dummy)))
+      (http2/core::set-peer-setting connection :header-table-size 0)
+      (is (= 0 (http2/hpack:get-dynamic-table-size
+                (http2/core::get-compression-context connection))))
+      (is (= 4096 (http2/hpack:get-dynamic-table-size
+                   (http2/core::get-decompression-context connection))))
+      (let ((block (http2/hpack:compile-headers
+                    '((:status "200")) (http2/core::get-compression-context connection))))
+        (is (= #x20 (aref block 0)))))))

@@ -298,8 +298,7 @@ argument implicit and only HEADERS and key parameters are to be provided."
     (write-simple-headers-frame stream
                          (compile-headers headers (get-compression-context connection))
                          :end-stream end-stream
-                         :end-headers end-headers)
-    (setf (get-updates-needed (get-compression-context connection)) nil))
+                         :end-headers end-headers))
   stream)
 
 (defmethod is-our-stream-id ((connection client-http2-connection) stream-id)

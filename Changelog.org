@@ -17,6 +17,18 @@
 - Actually handle stopping in threaded dispatcher thread,
 - Possibly stop the clients of threaded dispatcher
 
+* Changes in 2.2.0
+- HPACK is encoding-protocol's HPACK-BACKEND (system encoding-protocol/hpack,
+  0.7.0). COMPILE-HEADERS, DO-DECODED-HEADERS, HPACK-CONTEXT and
+  COMPUTE-HEADER-SIZE keep their interface; the internal helpers are gone.
+- Fix: the peer's SETTINGS_HEADER_TABLE_SIZE now limits our encoder (the
+  compression context). It used to shrink our decoder table and queue size
+  updates that were never sent, so a peer announcing less than 4096 got
+  references past its table (COMPRESSION_ERROR).
+- Stricter decoding: bad Huffman padding or EOS, a size update above our
+  limit or after a field, and integers past 62 bits are decode errors. Static
+  entries with an empty value (index 1, :authority) decode as such.
+
 * Changes in 2.1.19
 - TLS-THREADED-DISPATCHER takes :CLIENT-VERIFY (NIL, :OPTIONAL, :REQUIRED)
   and :CLIENT-CA-FILE: the threaded server can ask for and check client
