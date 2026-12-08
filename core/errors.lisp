@@ -367,6 +367,12 @@ Base class for more detailed errors."))
    "A field value MUST NOT start or end with an ASCII whitespace character (ASCII SP or HTAB, 0x20 or 0x09)")
   (:report "Field value starts with a whitespace."))
 
+(define-condition field-value-ends-with-whitespace (header-error)
+  ()
+  (:documentation
+   "A field value MUST NOT start or end with an ASCII whitespace character (ASCII SP or HTAB, 0x20 or 0x09)")
+  (:report "Field value ends with a whitespace."))
+
 (define-condition missing-pseudo-header (header-error)
   ()
   (:report "Pseudo-header :status is missing.")
