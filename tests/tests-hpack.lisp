@@ -255,16 +255,25 @@ C.2.  Header Field Representation Examples ; ;
   (fiasco:signals decode-error
     (do-decoded-headers (constantly nil) (make-instance 'hpack-context) (vector-from-hex-text text))))
 
-(fiasco:deftest test-header-too-big-string ()
-  "If the signalled size of a encoded string exceeds limit, do not make that
-string."
-  (verify-decoder-error "00FFD4D18C6318C6318C6318"))
-
 (fiasco:deftest test-header-neg-index ()
   "Would build a too big string"
   (verify-decoder-error "0FFD4D18C6318C6318C63180"))
 
 (fiasco:deftest test-header-zero-index ()
   "Try to get index zero of static page")
+
+(fiasco:deftest test-invalid-headers ()
+  (let ((res (compile-headers `(("hell o" "Ahoj" :huffman t)
+                                ("hell o" "Ahoj" :huffman nil)
+                                ("Helloo" "Ahoj" :huffman nil)
+                                ("Hellop" "Ahoj" :huffman t)
+                                (,(make-array 4197 :element-type 'character :initial-element #\a) "ok" :huffman nil)
+                                (,(make-array 4197 :element-type 'character :initial-element #\a) "ok" :huffman t))
+                              nil)))
+    (do-decoded-headers
+        (lambda (a b)
+          (fiasco:is (typep a 'invalid-string))
+          (fiasco:is (member (compute-header-size (list a b)) '(42 4231))))
+      nil res 0 (length res))))
 
 ;;;; Can we test a long huffman padding?
