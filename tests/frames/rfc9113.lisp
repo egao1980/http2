@@ -232,3 +232,35 @@ grpcio then rejects the generated certificate."
                       (slot-value dispatcher 'http2/core::certificate-file)))
     (fiasco:is (equal "/certs/explicit.key"
                       (slot-value dispatcher 'http2/core::private-key-file)))))
+
+;;; Request bodies sent through a payload output stream (http-server-protocol#41).
+
+(defun %send-body (size)
+  "Client writes SIZE octets on a new stream and closes it; the server credits
+what it reads.  Returns the server stream after the exchange settles."
+  (multiple-value-bind (client server)
+      (make-pair :stream-class 'window-collecting-stream)
+    (let* ((stream (open-request client))
+           (out (http2/core::make-transport-output-stream stream nil nil)))
+      (write-sequence (make-array size :element-type '(unsigned-byte 8)
+                                       :initial-element 7)
+                      out)
+      (close out)
+      (loop repeat 50
+            do (pump client server)
+               (pump server client))
+      (first (get-streams server)))))
+
+(fiasco:deftest payload-close-ends-the-stream/test ()
+  "§8.1: closing the payload stream ends the HTTP/2 stream, whatever the size.
+
+An empty body, or one that is a whole number of frames, left nothing to carry
+END_STREAM: the peer waited forever.  A body past the 65535 octet window was
+cut short: the rest waited for a WINDOW_UPDATE that sent nothing."
+  (dolist (size '(0 1 16384 32768 65535 65536 70000 200000))
+    (let ((stream (%send-body size)))
+      (fiasco:is (eq 'http2/core::half-closed/remote (http2/core::get-state stream))
+                 "~D octets: stream ended" size)
+      (fiasco:is (= size (length (or (http2/core::get-body stream) #())))
+                 "~D octets: all of it arrived (got ~D)" size
+                 (length (or (http2/core::get-body stream) #()))))))

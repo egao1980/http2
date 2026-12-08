@@ -29,6 +29,21 @@
   limit or after a field, and integers past 62 bits are decode errors. Static
   entries with an empty value (index 1, :authority) decode as such.
 
+* Changes in 2.1.19
+- TLS-THREADED-DISPATCHER takes :CLIENT-VERIFY (NIL, :OPTIONAL, :REQUIRED)
+  and :CLIENT-CA-FILE: the threaded server can ask for and check client
+  certificates (mutual TLS).  A session id context is set when it does.
+
+* Changes in 2.1.18
+- Closing a payload output stream always ends the HTTP/2 stream: an empty
+  body, or one that is a whole number of frames, now gets an empty DATA
+  frame with END_STREAM.  Before, the peer waited forever.
+- Data the flow-control window held back are sent when a WINDOW_UPDATE
+  arrives (stream or connection).  Before, a body past 65535 octets was cut
+  at the window and never finished.
+- SEND-AVAILABLE-DATA counted the window down by the running offset; a
+  flushed frame smaller than a full frame now goes out when it fits.
+
 * Changes in 2.1.17
 - http2/tcpip depends on http2/core. server/tcpip.lisp reads
   HTTP2/UTILS:MAKE-OCTET-BUFFER, so loading http2/openssl in a fresh image
