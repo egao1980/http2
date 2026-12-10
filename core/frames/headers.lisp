@@ -49,6 +49,8 @@ SETTINGS frame.")
       (http-stream-error 'pseudo-header-after-text-header stream
                          :name name
                          :value value)))
+    (:method :before (connection stream (name string) value)
+      (setf (get-seen-text-header stream) t))
 
   (:method  (connection (stream server-stream) (name symbol) value)
     (case name
