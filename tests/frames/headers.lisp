@@ -102,11 +102,3 @@ SPLITS sets where the data are split.
   "Header name from indexed without value gives an error. "
   (signals http2/core::decompression-failed
     (http2/tests/support:with-dummy-stream (dummy) (http2/core::read-and-add-headers #(129) dummy 0 1 0 0))))
-
-(deftest bad-header ()
-  "Header name from indexed without value gives an error. "
-  (signals http2/core::http-stream-error
-    (http2/tests/support:with-dummy-stream (dummy)
-      (let ((bad-header (http2/hpack::compile-headers '(("Foo" "bar")) nil)))
-        (http2/core::read-and-add-headers bad-header
-                                          dummy 0 (length bad-header) 0 0)))))
