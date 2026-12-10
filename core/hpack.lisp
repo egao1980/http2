@@ -598,16 +598,47 @@ following headers, as this would desync the context."
     "The code-and-code-size table from the RFC 7541 (hpack) appendix B")
 
   (defun make-cond-branch (i prefix code)
-    "Return decoder code for I matching PREFIX among codes."
-    (let* ((data (remove i code :key (lambda (a) (ldb (byte prefix (- (second a) prefix)) (first a)))
+    "Return decoder code for I matching PREFIX among codes.
+
+CODE is list of possible matches, each of form (value length-of-value character code).
+
+E.g., code A -> 0, B -> 10, C -> 11 is encoded as '((0 1 65) (2 2 66) (3 2 67)))
+
+and
+
+```cl-transcript
+(http2/hpack::make-cond-branch 0 1 '((0 1 65) (2 2 66) (3 2 67)))
+=> (HTTP2/HPACK::EMIT-IF-VALUE #\A)
+
+```
+
+```cl-transcript
+(http2/hpack::make-cond-branch 1 1 '((0 1 65) (2 2 66) (3 2 67)))
+=> (PROGN
+    (UPDATE-VARARS 1)
+    (CASE PREFIX
+      (0 (EMIT-IF-VALUE #\B))
+      (1 (EMIT-IF-VALUE #\C))))
+```
+"
+
+
+    (let* ((data (remove i code :key (lambda (a)
+                                       (destructuring-bind (to-match length result) a
+                                         (declare (ignore result))
+                                         (ldb (byte prefix (- length prefix)) to-match)))
                                 :test-not '=))
-           (code (third (car data)))
+           (code (third (car data))) ; candidate match, if the value is only one matching
            (not-for-header  (or (<= code #x20) (<= #x41 code #x5a) (<= #x7f code))))
-      (cond ((cdr data)
+      (cond ((cdr data) ;; more than one match
              (decode-octet-fn
               (mapcar (lambda (a) (list (ldb (byte (- (second a) prefix) 0) (car a)) (- (second a) prefix) (third a))) data)))
             ((= code 256)
              '(return-from decode-huffman-to-stream invalid))
+            ((member code '(0 10 13))
+             `(progn
+                (setf invalid 'bad-char)
+                (emit ,(code-char code))))
             (not-for-header
              `(emit-if-value ,(code-char code)))
             (t
