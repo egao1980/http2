@@ -9,10 +9,10 @@
   (header-collecting-mixin class)
   (get-headers (method nil header-collecting-mixin)))
 
-(defvar *max-headers-size* 65536
-  "Maximum allowed size for a received header list (one header block). Calculated as
-per RFC. NIL is unlimited and not recommended in live environments. It is announced
-in SETTINGS frame by a server. 64 KiB as in nghttp2.")
+(defvar *max-headers-size* 8192
+  "Maximum allowed size for received headers per stream. Calculated as per RFC. NIL
+is unlimited and not recommended in live environments. It is announced in
+SETTINGS frame.")
 (defvar *max-headers-count* nil
   "Maximum number of headers per stream. NIL is unlimited.")
 
