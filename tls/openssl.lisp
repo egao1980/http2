@@ -1,15 +1,14 @@
 (in-package #:http2/openssl)
 
 (define-foreign-library openssl
-  ;; macOS dlopen does not search Homebrew or MacPorts for a bare name.
-  ;; The unversioned links follow whichever OpenSSL is installed.
-  (:darwin (:or "/opt/homebrew/opt/openssl/lib/libssl.dylib"
-                "/usr/local/opt/openssl/lib/libssl.dylib"
-                "/opt/local/lib/libssl.dylib"
-                (:default "libssl.4")
-                (:default "libssl.3")))
-  #-os-macosx (:unix "libssl.so")
-  (t (:default "libssl.3")))
+  (:darwin (:or
+            #+arm64 #p"/opt/homebrew/lib/libssl.dylib"
+            #p"/opt/local/lib/libssl.dylib"
+            #p"/usr/local/lib/libssl.dylib"
+            ;; System unversioned libssl.dylib crashes
+            (:default "libssl.4")
+            (:default "libssl.3")))
+  (t (:default "libssl")))
 
 (use-foreign-library openssl)
 
