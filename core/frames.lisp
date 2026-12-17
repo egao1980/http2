@@ -8,6 +8,7 @@
   (write-buffer-connection-mixin class)
   (get-max-peer-frame-size generic-function)
   (frame-context class)
+  (*catch-errors* variable)
 
 
   (@frame-writes section))
@@ -632,6 +633,12 @@ FIXME: might be also continuation-frame-header"
                  (aref *frame-types* (& 3))  (& 4) (get-flag-keywords (& 3) (& 2))
                  (when (plusp (sb-debug:arg 5)) (& 5)) (& 6))))
 
+(defvar *catch-errors* t
+  "When set (default), ignore http-stream-error in the loop - that is, assume the
+stream was closed and go on.
+
+It is set to nil when testing the error handling code.")
+
 (defun process-frames (connection data)
   "Process DATA as frames by CONNECTION."
   (declare (type octet-vector data)
@@ -644,7 +651,12 @@ FIXME: might be also continuation-frame-header"
     while (> end start)
     do
        (multiple-value-setq (fn size)
-         (handler-case
-             (funcall fn connection data start (min end (+ start size)))
-           (http-stream-error () (values #'parse-frame-header 9))))
+         ;; Simple handler-case did not work with the *catch-error*
+         (handler-bind ((http-stream-error (lambda (err)
+                                             (declare (ignore err))
+                                             (when *catch-errors*
+                                               (setq fn #'parse-frame-header
+                                                     size 9)
+                                               (continue)))))
+           (funcall fn connection data start (min end (+ start size)))))
        (incf start old-size)))

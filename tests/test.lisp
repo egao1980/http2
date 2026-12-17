@@ -27,7 +27,7 @@ parsed by a similar dummy stream."
         ;; Check that parsing provides correct error.
 
       (handler-case
-          (progn
+          (let ((*catch-errors* nil))
             (process-frames (get-connection read-stream) (get-to-write stream))
             (fiasco:is (null expected-error)))
         (http2/core::http2-condition (e)
