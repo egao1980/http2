@@ -347,6 +347,15 @@ Base class for more detailed errors."))
   ()
   (:report "Header received twice"))
 
+(define-condition improper-header-field-name (header-error)
+  ((reason :accessor get-reason :initarg :reason))
+  (:report "Improper header field name"))
+
+(define-condition improper-header-field-value (header-error)
+  ((reason :accessor get-reason :initarg :reason))
+  (:report "Improper header field value"))
+
+#+nil
 (define-condition lowercase-header-field-name (header-error)
   ()
   (:documentation

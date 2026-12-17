@@ -71,7 +71,7 @@ parsed by a another dummy connection."
                 :expected-log-stream '((:PAYLOAD #(1 2 3 4 5))))
 
   (test-a-frame strings #'write-headers-frame
-                '(#(0 130 148 231 3 98 97 114 132 0 3 98 97 122 3 98 97 104)
+                '(#(132 0 130 148 231 3 98 97 114 0 3 98 97 122 3 98 97 104)
                   :end-headers t)
                 :expected-log-stream
                 '((:header "foo" "bar")
@@ -80,10 +80,10 @@ parsed by a another dummy connection."
                   (:end-headers)))
 
   (test-a-frame header+prio #'write-headers-frame
-                `(#(0 130 148 231 3 98 97 114 132 0 3 98 97 122 3 98 97 104)
-                  :end-headers t
-                  :priority ,(make-priority :exclusive t :stream-dependency 12
-                                            :weight 34))
+                `(#(132 0 130 148 231 3 98 97 114 0 3 98 97 122 3 98 97 104)
+                   :end-headers t
+                   :priority ,(make-priority :exclusive t :stream-dependency 12
+                                             :weight 34))
                 :expected-log-stream
                 '((:new-prio :exclusive t :weight 34 :dependency 12)
                   (:header "foo" "bar")
