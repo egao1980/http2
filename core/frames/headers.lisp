@@ -415,9 +415,7 @@ expected, and then it is parsed by a different function."
          (unless (eq (frame-type-name frame-type-object) :continuation-frame)
            (connection-error 'protocol-error connection))
          (unless (= http-stream expected-stream-id)
-           (connection-error 'protocol-error connection)
-           (error "Expected continuation for ~d, got ~d" http-stream
-                  expected-stream-id))
+           (connection-error 'protocol-error connection))
          ;; Note: we use headers-frame for this...
          (let* ((stream-or-connection expected-stream))
            (cond
