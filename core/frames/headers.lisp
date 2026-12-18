@@ -49,8 +49,14 @@ SETTINGS frame.")
       (http-stream-error 'pseudo-header-after-text-header stream
                          :name name
                          :value value)))
-    (:method :before (connection stream (name string) value)
-      (setf (get-seen-text-header stream) t))
+  (:method :before (connection stream (name string) value)
+    ;; Connection specific headers
+    (when (member name '("connection" "proxy-connection" "keep-alive" "transfer-encoding" "upgrade")
+                  :test 'equal)
+      (http-stream-error 'connection-level-header stream))
+    (when (and (equal name "te") (not (equal value "trailers")))
+      (http-stream-error 'connection-level-header stream))
+    (setf (get-seen-text-header stream) t))
 
   (:method  (connection (stream server-stream) (name symbol) value)
     (case name

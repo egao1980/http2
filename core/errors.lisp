@@ -353,7 +353,11 @@ Base class for more detailed errors."))
 
 (define-condition improper-header-field-value (header-error)
   ((reason :accessor get-reason :initarg :reason))
-  (:report "Improper header field value"))
+  (:report "Improper header field value."))
+
+(define-condition connection-level-header (header-error)
+  ()
+  (:report "Connection level header seen."))
 
 #+nil
 (define-condition lowercase-header-field-name (header-error)
