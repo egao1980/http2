@@ -365,17 +365,17 @@ APPEND which should make things simpler."))
 PAYLOAD). Does nothing by default; client and server would want to specialize it to send response or process it.")
   (:method (stream)))
 
-(defmacro check-place-empty-and-set-it (new-value accessor)
+(defun check-place-empty-and-set-it (stream new-value slot-name)
   "All HTTP/2 requests MUST include exactly one valid value for the
    :method, :scheme, and :path pseudo-header fields, unless it is
    a CONNECT request (Section 8.3).  An HTTP request that omits
    mandatory pseudo-header fields is malformed (Section 8.1.2.6)."
   ;; fixme: use place expanders
-  `(if (,accessor stream)
-       (http-stream-error 'duplicate-request-header stream
-                          :name ',accessor
-                          :value ,new-value)
-       (setf (,accessor stream) ,new-value)))
+  (if (slot-value stream slot-name)
+      (http-stream-error 'duplicate-request-header stream
+                         :name slot-name
+                         :value new-value)
+      (setf (slot-value stream slot-name)new-value)))
 
 (defgeneric send-ping (connection &optional payload)
   (:documentation

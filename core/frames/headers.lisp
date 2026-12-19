@@ -61,13 +61,13 @@ SETTINGS frame.")
   (:method  (connection (stream server-stream) (name symbol) value)
     (case name
       (:method
-          (check-place-empty-and-set-it value get-method))
+          (check-place-empty-and-set-it stream value 'method))
       (:scheme
-       (check-place-empty-and-set-it value get-scheme))
+       (check-place-empty-and-set-it stream value 'scheme))
       (:authority
-       (check-place-empty-and-set-it value get-authority))
+       (check-place-empty-and-set-it stream value 'authority))
       (:path
-       (check-place-empty-and-set-it value get-path))
+       (check-place-empty-and-set-it stream value 'path))
       (t
        (http-stream-error 'incorrect-request-pseudo-header  stream
                           :name name :value value))))
