@@ -380,6 +380,11 @@ frame from START to END, and send appropriate window updates.")
 
   ;; FIXME: we should not send small updates
 
+  (:method :before ((stream http2-stream) payload start end)
+    (with-slots (content-length content-received) stream
+      (incf content-received (- end start))
+      (when (and content-length (< content-length content-received))
+        (http-stream-error 'content-length-mismatch stream :expected content-length :actual content-received))))
   (:method (stream payload start end)
     "Just ignore the data and warn about it."
     (warn 'no-payload-action :class stream)

@@ -45,17 +45,28 @@ SETTINGS frame.")
   (:method (connection stream name value)
     #+nil    (warn 'no-new-header-action :header name :stream stream))
   (:method :before (connection stream (name symbol) value)
-    (when (get-seen-text-header stream)
-      (http-stream-error 'pseudo-header-after-text-header stream
-                         :name name
-                         :value value)))
+    (cond ((get-seen-text-header stream)
+           (http-stream-error 'pseudo-header-after-text-header stream
+                              :name name
+                              :value value))
+          ((and (eql :path name) (zerop (length value)))
+           (http-stream-error 'empty-path :name name :value value))))
   (:method :before (connection stream (name string) value)
     ;; Connection specific headers
     (when (member name '("connection" "proxy-connection" "keep-alive" "transfer-encoding" "upgrade")
                   :test 'equal)
-      (http-stream-error 'connection-level-header stream))
+      (http-stream-error 'connection-level-header stream :name name :value value))
+    (when (equal name "content-length")
+      (with-slots (content-length) stream
+        (when content-length
+          (http-stream-error 'header-error stream :report-text "Duplicated content length" :name name :value value))
+        (handler-case
+            (when (minusp (setf content-length (parse-integer value)))
+                    (http-stream-error 'header-error stream  :report-text "Negative content-length value" :name name :value value))
+          (parse-error ()
+            (http-stream-error 'header-error stream  :report-text "Could not parse content-length value" :name name :value value)))))
     (when (and (equal name "te") (not (equal value "trailers")))
-      (http-stream-error 'connection-level-header stream))
+      (http-stream-error 'connection-level-header stream :name name :value value))
     (setf (get-seen-text-header stream) t))
 
   (:method  (connection (stream server-stream) (name symbol) value)
@@ -97,11 +108,14 @@ SETTINGS frame.")
 
   (:method (connection (stream server-stream))
     ;; Headers sanity check
-    (unless (or (equal (get-method stream) "CONNECT")
-                (and (get-method stream) (get-scheme stream) (get-path stream)))
-      (http-stream-error 'missing-pseudo-header stream
-                         :name "One of pseudo headers"
-                         :value 'missing))))
+    (with-slots (method scheme path) stream
+        (unless (or (equal method "CONNECT")
+                    (and method scheme path))
+          (http-stream-error 'missing-pseudo-header stream
+                             :name (cond ((null method) :method)
+                                         ((null scheme) :scheme)
+                                         ((null path) :path))
+                             :value "N/A")))))
 
 (defgeneric apply-stream-priority (stream exclusive weight stream-dependency)
   (:method  (stream exclusive weight stream-dependency)
@@ -276,29 +290,32 @@ continuation flags, if any, so must be separate."
                ;; Turn all errors during decompression to decompression
                ;; errors.
                ((error (lambda (e)
-                         (connection-error 'decompression-failed connection :internal-error e))))
+                         (unless (typep e 'http-stream-error)
+                           (connection-error 'decompression-failed connection :internal-error e)))))
              (do-decoded-headers (lambda (name value)
                                    ;; Generally unacceptable chars and too long
                                    ;; strings are handled by hpack code, but chars on wrong position needs to be checked here.
                                    ;; Process all headers before reporting
-                                   (cond
-                                     ((and (stringp name) (eql (aref name 0) #\:)
-                                           (stringp value)
-                                           (member name *known-pseudoheaders* :test 'string-equal))
-                                      (add-header connection http-stream (intern (subseq name 1) 'keyword) value))
-                                     ((and (stringp name) (position #\: name))
-                                      (setf error-code 'colon-in-field-name))
-                                     ((typep name 'invalid-string)
-                                      (setf error-code 'improper-header-field-name))
-                                     ((typep value 'invalid-string)
-                                      (setf error-code 'improper-header-field-value))
-                                     ((and (stringp value) (plusp (length value))
-                                           (position (char-code (aref value (1- (length value)))) #(#x20 9)))
-                                      (setf error-code 'field-value-ends-with-whitespace))
-                                     ((and (stringp value) (plusp (length value))
-                                           (position (char-code (aref value 0)) #(#x20 9)))
-                                      (setf error-code 'field-value-starts-with-whitespace))
-                                     (t (add-header connection http-stream name value))))
+                                   (flet ((err (class &rest args) (setf error-code
+                                                                        (apply #'make-instance class :name name :value value args))))
+                                     (cond
+                                       ((and (stringp name) (eql (aref name 0) #\:)
+                                             (stringp value)
+                                             (member name *known-pseudoheaders* :test 'string-equal))
+                                        (add-header connection http-stream (intern (subseq name 1) 'keyword) value))
+                                       ((and (stringp name) (position #\: name))
+                                        (err 'colon-in-field-name))
+                                       ((typep name 'invalid-string)
+                                        (err 'improper-header-field-name :report-text (invalid-string-reason name)))
+                                       ((typep value 'invalid-string)
+                                        (err 'improper-header-field-value :report-text (invalid-string-reason value)))
+                                       ((and (stringp value) (plusp (length value))
+                                             (position (char-code (aref value (1- (length value)))) #(#x20 9)))
+                                        (err 'field-value-ends-with-whitespace))
+                                       ((and (stringp value) (plusp (length value))
+                                             (position (char-code (aref value 0)) #(#x20 9)))
+                                        (err 'field-value-starts-with-whitespace))
+                                       (t (add-header connection http-stream name value)))))
                (get-decompression-context connection) data start end))))
     (when error-code (http-stream-error error-code http-stream))
     (cond

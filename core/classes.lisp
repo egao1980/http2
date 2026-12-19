@@ -118,27 +118,32 @@ pretending that connection of connection is the same connection is useful."
 
 (defclass http2-stream (http2-stream-minimal buffered-stream)
   ((data             :accessor get-data             :initarg :data)
+   (content-length   :accessor get-content-length   :initarg :content-length
+                     :initform       nil
+                     :documentation "Target content length, if set."
+                     :type (or null (integer 0 *)))
+   (content-received :accessor get-content-received :initarg :content-received :initform 0)
    (weight           :accessor get-weight           :initarg :weight)
    (depends-on       :accessor get-depends-on       :initarg :depends-on)
    (seen-text-header :accessor get-seen-text-header :initarg :seen-text-header
                      :documentation
                      "Set when non-pseudo header is received in the header block ")
-   (method    :accessor get-method    :initarg :method
-              :documentation
-              "The HTTP method ([RFC7231], Section 4)")
-   (scheme    :accessor get-scheme    :initarg :scheme
-              :documentation
-              "Scheme portion of the target URI ([RFC3986], Section 3.1).
+   (method           :accessor get-method           :initarg :method
+                     :documentation
+                     "The HTTP method ([RFC7231], Section 4)")
+   (scheme           :accessor get-scheme           :initarg :scheme
+                     :documentation
+                     "Scheme portion of the target URI ([RFC3986], Section 3.1).
 
                Not restricted to \"http\" and \"https\" schemed URIs.
                A proxy or gateway can translate requests for non-HTTP schemes,
                enabling the use of HTTP to interact with non-HTTP services")
-   (authority :accessor get-authority :initarg :authority
-              :documentation
-              "The authority portion of the target URI ([RFC3986], Section 3.2)")
-   (path      :accessor get-path      :initarg :path
-              :type (or null string)
-              :documentation "The path and query parts of the target URI, NIL until known."))
+   (authority        :accessor get-authority        :initarg :authority
+                     :documentation
+                     "The authority portion of the target URI ([RFC3986], Section 3.2)")
+   (path             :accessor get-path             :initarg :path
+                     :type           (or null string)
+                     :documentation "The path and query parts of the target URI, NIL until known."))
   (:default-initargs :window-size 0
    ;;   All streams are initially assigned a non-exclusive dependency on
    ;;   stream 0x0.  Pushed streams (Section 8.2) initially depend on their
@@ -363,7 +368,11 @@ APPEND which should make things simpler."))
   (:documentation
    "Do relevant state changes when peer closes HTTP-STREAM (as part of received HEADERS or
 PAYLOAD). Does nothing by default; client and server would want to specialize it to send response or process it.")
-  (:method (stream)))
+  (:method (stream))
+  (:method :before ((stream http2-stream))
+    (with-slots (content-received content-length) stream
+      (when (and content-length (/= content-length content-received))
+        (http-stream-error 'content-length-mismatch stream :actual content-received :expected content-length)))))
 
 (defun check-place-empty-and-set-it (stream new-value slot-name)
   "All HTTP/2 requests MUST include exactly one valid value for the
@@ -373,9 +382,9 @@ PAYLOAD). Does nothing by default; client and server would want to specialize it
   ;; fixme: use place expanders
   (if (slot-value stream slot-name)
       (http-stream-error 'duplicate-request-header stream
-                         :name slot-name
+                         :name (intern (symbol-value slot-name) 'keyword)
                          :value new-value)
-      (setf (slot-value stream slot-name)new-value)))
+      (setf (slot-value stream slot-name) new-value)))
 
 (defgeneric send-ping (connection &optional payload)
   (:documentation

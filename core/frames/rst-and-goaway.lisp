@@ -71,7 +71,8 @@ error was reported.")
 We detected a HTTP2-STREAM-ERROR in a peer frame. So we send a RST frame, raise
 appropriate warning in case someone is interested, close affected stream, and
 continue."
-  (let ((e (apply #'make-instance error-class :stream stream args)))
+  (let ((e (if (symbolp error-class) (apply #'make-instance error-class :stream stream args)
+               error-class)))
     (declare (http-stream-error e))
     ;; The error object is created in advance to be able to get its code.
     (report-error stream e)

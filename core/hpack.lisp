@@ -27,7 +27,8 @@ maximum header size limit."
   (*max-string-size* variable)
   (decode-error condition)
   (compute-header-size function)
-  (invalid-string type))
+  (invalid-string type)
+  (invalid-string-reason function))
 
 (defsection @hpack-encode (:title "Encoding headers to send")
   (compile-headers function)
@@ -119,10 +120,10 @@ twice for each connection, once for each direction of communication."))
 (deftype context-table-element ()
   '(or cons string))
 
-(defstruct invalid-string
+(defstruct (invalid-string (:print-object (lambda (o out) (format out "<string length ~a>" (invalid-string-size o)))))
   "Placeholder for an invalid string. This is needed to account for the string size
 in cache eviction calculations."
-  size reason)
+  string size reason)
 
 (define-condition decode-error (error)
   ()
@@ -448,7 +449,9 @@ Second value is index to the end of processed data."
         (get-integer-from-octet octet0 7 data start end)
       (when (> size *max-string-size*)
         (return-from read-string-from-stream
-          (values (make-invalid-string :size size :reason 'header-string-too-long) (+ start size))))
+          (values (make-invalid-string
+                   :string "<too long>"
+                   :size size :reason 'header-string-too-long) (+ start size))))
       (when (> (+ start size) end)
         (error 'incomplete-header))
       (if (plusp (ldb (byte 1 7) octet0))
@@ -462,7 +465,9 @@ Second value is index to the end of processed data."
                 for code = (aref data i)
                 when (invalid-header-char-p is-header code)
                   ;; A field name MUST NOT contain characters in the ranges 0x00-0x20, 0x41-0x5a, or 0x7f-0xff (all ranges inclusive). This specifically excludes all non-visible ASCII characters, ASCII SP (0x20), and uppercase characters ('A' to 'Z', ASCII 0x41 to 0x5a)
-                  do (return (values (make-invalid-string :size size :reason 'bad-char)
+                  do (return (values (make-invalid-string :size size
+                                                          :string res
+                                                          :reason (format nil "Invalid character code ~x (~c)" code (code-char code)))
                                      string-end))
                 do
                    (setf (aref res j) (code-char code))
@@ -692,9 +697,9 @@ and
           (with-output-to-string (s)
             (setf error-code (decode-huffman-to-stream s bytes start end is-header)))))
     (cond (error-code
-           (make-invalid-string :size (length res) :reason error-code))
+           (make-invalid-string :string res :size (length res) :reason error-code))
           ((> (length res) *max-string-size*)
-           (make-invalid-string :size (length res) :reason 'too-large-headers))
+           (make-invalid-string :string "<too long string>" :size (length res) :reason 'too-large-headers))
           (t res))))
 
 (defun encode-huffman (string res)

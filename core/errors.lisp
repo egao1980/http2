@@ -278,6 +278,14 @@ Base class for more detailed errors."))
         (call-next-method)
         (format out "Received error: ~a" (documentation (get-error-name code) 'variable)))))
 
+(define-condition content-length-mismatch (http-stream-error)
+  ((expected :accessor get-expected :initarg :expected)
+   (actual   :accessor get-actual   :initarg :actual))
+  (:report (lambda (err out)
+            (format out "Content length ~a, expected ~a"
+                    (get-actual err) (get-expected err))))
+  (:default-initargs :code +protocol-error+))
+
 (define-condition incorrect-priority-frame-size (http-stream-error)
   ()
   (:default-initargs :code +frame-size-error+)
@@ -326,75 +334,48 @@ Base class for more detailed errors."))
   (:report "We detected some kind of protocol error."))
 
 (define-condition header-error (stream-protocol-error)
-  ((name :accessor get-name :initarg :name)
-   (value  :accessor get-value  :initarg :value))
-  (:documentation "Base class for various errors in headers"))
-
-(define-condition incorrect-pseudo-header (header-error)
-  ())
-
-(define-condition pseudo-header-after-text-header (header-error)
-  ()
-  (:documentation "Peer sent a pseudo header after a text header."))
-
-(define-condition incorrect-response-pseudo-header (header-error)
-  ())
-
-(define-condition incorrect-request-pseudo-header (header-error)
-  ())
-
-(define-condition duplicate-request-header (header-error)
-  ()
-  (:report "Header received twice"))
+  ((name        :accessor get-name        :initarg :name)
+   (value       :accessor get-value       :initarg :value)
+   (report-text :accessor get-report-text :initarg :report-text))
+  (:documentation "Base class for various errors in headers")
+  (:report (lambda (err out)
+             (with-slots (name value) err
+               (format out "~a (~:[~a~;:~(~a~)~]: ~a)"
+                       (get-report-text err)  (symbolp name) name value)))))
 
 (define-condition improper-header-field-name (header-error)
-  ((reason :accessor get-reason :initarg :reason))
-  (:report "Improper header field name"))
+  ()
+  (:documentation "Improper header field name"))
 
 (define-condition improper-header-field-value (header-error)
-  ((reason :accessor get-reason :initarg :reason))
-  (:report "Improper header field value."))
-
-(define-condition connection-level-header (header-error)
   ()
-  (:report "Connection level header seen."))
+  (:documentation "Improper header field value."))
 
-#+nil
-(define-condition lowercase-header-field-name (header-error)
-  ()
-  (:documentation
-   "A request or response containing uppercase header field names MUST be treated
-   as malformed. (...) Malformed requests or responses that are detected MUST be
-   treated as a stream error of type PROTOCOL_ERROR.")
-  (:report "Header name has an uppercase letter. This is not allowed for HTTP/2."))
-
-(define-condition colon-in-field-name (header-error)
-  ()
-  (:documentation
-   "With the exception of pseudo-header fields (Section 8.3), which have a name that starts with a single colon, field names MUST NOT include a colon.")
-  (:report "Header name with a colon."))
-
-(define-condition field-value-starts-with-whitespace (header-error)
-  ()
-  (:documentation
-   "A field value MUST NOT start or end with an ASCII whitespace character (ASCII SP or HTAB, 0x20 or 0x09)")
-  (:report "Field value starts with a whitespace."))
-
-(define-condition field-value-ends-with-whitespace (header-error)
-  ()
-  (:documentation
-   "A field value MUST NOT start or end with an ASCII whitespace character (ASCII SP or HTAB, 0x20 or 0x09)")
-  (:report "Field value ends with a whitespace."))
-
-(define-condition missing-pseudo-header (header-error)
-  ()
-  (:report "Pseudo-header :status is missing.")
-  (:documentation
-   ":status pseudo-header field MUST be included in all responses.
-
- All HTTP/2 requests MUST include exactly one valid value for the
-   :method, :scheme, and :path pseudo-header fields, unless it is
-   a CONNECT request."))
+(macrolet ((def (name report-text &optional documentation)
+             (check-type name symbol)
+             (check-type report-text string)
+             (check-type documentation (or null string))
+             `(define-condition ,name (header-error)
+                ()
+                (:default-initargs :report-text ,report-text)
+                (:documentation ,documentation))))
+  (def incorrect-pseudo-header  "Pseudo header not allowed")
+  (def pseudo-header-after-text-header "Pseudo header after a text header")
+  (def incorrect-response-pseudo-header "Header not allowed in a response")
+  (def incorrect-request-pseudo-header "Header not allowed in a request")
+  (def duplicate-request-header "Header received twice")
+  (def connection-level-header "Connection level header seen")
+  (def colon-in-field-name "Header name with a colon."
+    "With the exception of pseudo-header fields (Section 8.3), which have a name that starts with a single colon, field names MUST NOT include a colon.")
+  (def field-value-starts-with-whitespace "Field value starts with a whitespace."
+    "A field value MUST NOT start with an ASCII whitespace character (ASCII SP or HTAB, 0x20 or 0x09)")
+  (def field-value-ends-with-whitespace "Field value ends with a whitespace."
+    "A field value MUST NOT end with an ASCII whitespace character (ASCII SP or HTAB, 0x20 or 0x09)")
+  (def missing-pseudo-header "Pseudo-header is missing"
+    "All HTTP/2 requests MUST include exactly one valid value for the
+   :method, :scheme, and :path pseudo-header fields, unless it is a CONNECT
+   request.")
+  (def empty-path  ":path header is empty"))
 
 (define-condition null-stream-window-update (http-stream-error)
   ()
