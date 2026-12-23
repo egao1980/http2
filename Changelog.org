@@ -17,6 +17,97 @@
 - Actually handle stopping in threaded dispatcher thread,
 - Possibly stop the clients of threaded dispatcher
 
+* Changes in 2.2
+- a48b62c * master Optionally do not catch header errors.
+- bac5585 * Define and detect header errors for improper chars in headers/
+- cbfffc1 * Fix: get-seen-text-header was never set.
+- 2fc4a82 * Add documentation to do-decoded-headers.
+- 4f37c69 * Add/modify bad headers test.
+- ec74dd5 * Client signals an error when peer resets connection.
+- 504dc91 * hpack exports invalid-string
+- 65789f1 * Error conditions for invalid string.
+- e88567f * Check field names ans values based on RFC 9113.
+- 89f6b7a * Adapt hpack tests to change hpack invalid chars handling.
+- cd284c2 * HPACK now returns a placeholder for invalid headers.
+- 1753a4b * Fix 2-4 for unknown frames.
+- 0ab8000 * ACK frame size error is now connection error.
+- 6eba42d * Fix missing connection in an error (h2spec)
+- 15a9425 * Report and log stream errors.
+- d254179 * Rename and better report incorrect-priority-frame-size (h2spec)
+- 81cde70 * Remove incorrect stream error handler.
+- d93d9d1 * Actually send an error on too big peer window (from h2spec)
+- ba862f8 * Handle stream errors.
+- 6bc628c * Empty data were not actually sent.
+- 747f02e * Fix: plain ascii body was not parsed as text.
+- c025379 * github/wip (fix 09e97f0) Move deftype HTTP2-STREAM-STATE to core.
+- 294d3a6 * Doc: README.
+- 8dde87d * Does not send window update in body collection mixin.
+- 56d89c9 * Doc: certificates.
+- c75caa7 * Typo fix in asdf.
+- 84989b1 * Doc and timestamp update.
+- d4b01ec * macro is exported in mgl-pax as well.
+- 2bfa48b * Remove unused code in package.lisp.
+- 8b50ad6 * Clean up graphs and html files generation
+- 515f85a * (wip) Documentation of gzip and data
+- 29c1842 * Move even more from data.lisp to payload-streams.
+- 5a70c80 * Core no longer uses flexi-streams and gzip-streams.
+- 1b946ea * Make check-systems-load print cleaner error in some cases.
+- 7a80246 * Package definitions split to different files
+- 1645c86 * Inline CALL-WITH-POLL-INFO.
+- 1f6a7af * Add pooled-class (speed optimizaton support).
+- 5f976d1 * Factor out poll-server-connection-mixin.
+- ff952c5 * Scheduler package change followup.
+- c39d005 * Doc and whitespace
+- ccc786b * Documentation in dispatch.lisp
+- d37b922 * Scheduler has a separate package now.
+- 6c5d0ab * Scheduler review changes:
+- 0678bb1 * Cleanup
+- a10b288 * Socket dispatcher fix
+- 8d306e3 * Factor out CREATE-NEW-STREAM.
+- f0ad30f * Stop takes second optional parameter wait.
+- fd08e80 * Add post-shut-down hook for poll server.
+- 8096044 * fixes github/fixes Improve libssl loading on Mac.
+- e83d127 * (PR28) Keep certificate and key files given as initargs.
+- b20a4d5 * Fix to 9060123: 2 to 4 pars move.
+- 85b23fa * (PR 18) Drop duplicate PRINT-OBJECT.
+- f73c445 * (PR25 related) Export *max-headers-size*.
+- 82092b3 * Remove dependence on let-over-lambda for two systems.
+- 09e97f0 * Stream slot types that CCL accepts.
+- 0b0ea12 * Pass the ARG parameter of SSL_CTX_set_alpn_select_cb.
+- 9c4de31 * Fix errors for undefined frames and bad frame size.
+- f204d7e * Handle double close of a stream.
+
+- Frame handling functions now take four arguments
+- Openssl loading fix (needed on Mac)
+- SSL_CTX_set_alpn_select_cb has proper nr of arguments.
+- Accept silently when stream is closed twice.
+- Remove dependency on let-over-lambda
+- Add POST-SHUT-DOWN generic function
+- STOP takes new parameter WAIT.
+- Smaller scheduler fixes, including factoring to a separate package..
+- Pooled class optimization (?)
+- more packages in general, and data moved from payload-streams to data.lisp
+
+Improved documentation, and graphs.
+** Error handling
+Quite a few error handling fixes. Send proper errors more often, test more
+situations. h2spec now passes following tests. Properly handle stream errors,
+optionally.
+
+Reporting of some conditions is improved.
+
+Raise error when continuation error is expected and not received.
+
+Raise frame size errors.
+
+
+
+  generic/1, 2.1, 2.4, 2.5, 3.1, 3.2, 3.4-3.10, 4, 5.2 to 5.15 (HPACK), http2/ 3, 4, 5.1, 5.4, 5.5., 6.1, 6.2, 6.4, 6.5.2, 6.7, 6.8, 6.10, 7, , 8.1.2.6 (content length)
+  Fails:
+  + generic/2.2, 2.3, 3.3 (priority), 5.1 (HPACK)
+  + http2/ 5.3 (priority)., 6.3 (priority). 6.5.3 (settings), 6.9.2 (wind update)
+  + hpack 4.2.1, 5.2.1-3, 6.3.1
+
 * Changes in 2.1
 
 There might be some incompatible changes.
