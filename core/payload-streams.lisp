@@ -293,3 +293,57 @@ Guess encoding and need to gunzip from headers:
   (make-transport-input-stream-from-stream
    (make-instance 'payload-input-stream :base-http2-stream raw-stream)
    charset gzip))
+
+(defsection @data-classes (:title "Classes")
+  (constant-output-stream class)
+  (get-output-buffer generic-function))
+
+(defclass constant-output-stream (trivial-gray-streams:fundamental-binary-output-stream binary-stream)
+  ((output-buffer :accessor get-output-buffer))
+  (:default-initargs :to-write 0 :to-store 0)
+  (:documentation
+   "Binary stream that accepts new octets to the output-buffer"))
+
+(defsection @lisp-stream-emulation
+    (:title "Emulate Lisp stream over frames")
+
+  "TODO: sort docs below"
+  (compile-payload-from-stream mgl-pax:macro) ; in stream-overlay.lisp
+  (write-binary-payload function)
+  (make-transport-output-stream function) ; in stream-overlay.lisp, fix export
+  (multi-part-data-stream class)
+  (http-stream-to-string function)
+  (@accepting-data section))
+
+(defmethod initialize-instance :after ((stream constant-output-stream) &key &allow-other-keys)
+  (setf (get-output-buffer stream)
+        (make-array 1024 :element-type '(unsigned-byte 8)
+                         :fill-pointer 0 :adjustable t)))
+
+(defmethod trivial-gray-streams:stream-write-byte ((stream constant-output-stream) byte)
+  (with-slots (output-buffer) stream
+    (vector-push-extend byte output-buffer)))
+
+
+(defmacro compile-payload-from-stream ((stream-name charset gzip) &body body)
+  "Run BODY with STREAM-NAME bound to a stream named STREAM-NAME. Return octets
+that represent text written to that stream given specified CHARSET, possibly
+compressed.
+
+```cl-transcript
+(http2/core:compile-payload-from-stream (foo :utf8 nil) (princ \"Hello😃\" foo))
+=> #(72 101 108 108 111 240 159 152 131)
+```
+"
+  `(let* ((transport (make-instance 'constant-output-stream))
+          (base transport))
+     (when ,gzip
+       (setf transport (gzip-stream:make-gzip-output-stream transport)))
+     (awhen ,charset
+       (setf transport
+             (flexi-streams:make-flexi-stream
+              transport
+              :external-format ,charset)))
+     (with-open-stream (,stream-name transport)
+       ,@body
+       (get-output-buffer base))))

@@ -1,8 +1,14 @@
 (in-package #:http2/openssl)
 
 (define-foreign-library openssl
-  #-os-macosx (:unix "libssl.so")
-  (t (:default "libssl.3")))
+  (:darwin (:or
+            #+arm64 #p"/opt/homebrew/lib/libssl.dylib"
+            #p"/opt/local/lib/libssl.dylib"
+            #p"/usr/local/lib/libssl.dylib"
+            ;; System unversioned libssl.dylib crashes
+            (:default "libssl.4")
+            (:default "libssl.3")))
+  (t (:default "libssl")))
 
 (use-foreign-library openssl)
 
@@ -228,7 +234,8 @@ wrapped in WITH-SSL-CONTEXT."
 (defcfun "SSL_CTX_use_certificate_file" :int (ctx :pointer) (path :string) (type :int))
 (defcfun ("SSL_CTX_set_alpn_select_cb" ssl-ctx-set-alpn-select-cb) :void
   (ctx :pointer)
-  (alpn-select-cb :pointer))
+  (alpn-select-cb :pointer)
+  (arg :pointer))
 (defcfun "SSL_CTX_set_cipher_list" :int (ctx :pointer) (str :string))
 (defcfun "SSL_CTX_set_ciphersuites" :int (ctx :pointer) (str :string))
 
@@ -323,7 +330,7 @@ We should also limit allowed ciphers, but we do not.")
   (:method ((dispatcher h2-server-context-mixin))
     "For servers"
     (let ((context (call-next-method)))
-      (ssl-ctx-set-alpn-select-cb  context (get-callback 'select-h2-callback))
+      (ssl-ctx-set-alpn-select-cb  context (get-callback 'select-h2-callback) (null-pointer))
       context))
 
   (:method ((dispatcher certificated-context-mixin))

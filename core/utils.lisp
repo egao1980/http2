@@ -1,13 +1,21 @@
 ;;;; Copyright 2022-2025 by Tomáš Zellerin
 
+(mgl-pax:define-package #:http2/utils
+  (:use :cl :mgl-pax)
+  (:import-from #:anaphora #:acond #:aif #:it))
+
 (in-package :http2/utils)
+
+(define-condition communication-error (serious-condition)
+  ((medium :accessor get-medium :initarg :medium
+           :initform nil)))
+
 
 (defsection @utils (:title "Utilities")
   (find-setting-code function)
   (find-setting-by-id function)
 
   (stream-id type)
-  (http2-stream-state type)
 
   (make-octet-buffer function)
   (make-initialized-octet-buffer function)
@@ -242,13 +250,6 @@ setting can have any value between 2^14 (16,384) and 2^24-1
   "Streams are identified with an unsigned 31-bit  integer."
   `(unsigned-byte 31))
 
-(deftype http2-stream-state ()
-  "HTTP2 state. Currently a symbol from fixed list, might be a number in future."
-  '(member idle open closed
-    half-closed/local half-closed/remote
-    reserved/local reserved/remote))
-
-
 (defvar *trace-level* 1)
 (defvar *global-trace-level* 1)
 
@@ -343,11 +344,14 @@ cli."
       (terpri)
       (values key-file cert-file))))
 
-(defmethod initialize-instance :after ((object easy-certificated-context-mixin) &key hostname)
-  (when hostname
-    (with-slots (private-key-file certificate-file) object
-      (setf private-key-file (namestring (find-private-key-file hostname))
-            certificate-file (namestring (find-certificate-file private-key-file))))))
+(defmethod initialize-instance :after ((object easy-certificated-context-mixin)
+                                       &key (hostname "localhost")
+                                        ((:private-key-file new-pf) (find-private-key-file hostname))
+                                        ((:certificate-file new-cf) (find-certificate-file new-pf)))
+  "Derive the certificate and key files from HOSTNAME unless either was given."
+  (with-slots (private-key-file certificate-file) object
+    (setf private-key-file (namestring new-pf)
+          certificate-file (namestring new-cf))))
 
 (defsection @errs ()
   "There is quite a few error conditions there, but some packages need common

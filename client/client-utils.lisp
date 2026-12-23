@@ -92,6 +92,24 @@ protocol (H2 by default)."
 (defmethod peer-ends-http-stream ((stream vanilla-client-stream))
   (signal 'client-done :result stream))
 
+(define-condition server-refused-stream (http2/core::http2-error)
+  ((reason-code :accessor get-reason-code :initarg :reason-code)
+   (stream      :accessor get-stream      :initarg :stream)))
+
+(defmethod print-object ((object server-refused-stream) out)
+  (with-slots (reason-code stream) object
+    (if *print-escape* (print-unreadable-object (object out)
+                         (format out "~a - ~a" reason-code
+                                 (http2/core::get-error-description reason-code)))
+        (format out "~a reset: ~a (~a)" stream
+                (http2/core::get-error-description reason-code)
+                reason-code))))
+
+(defmethod peer-resets-stream ((stream vanilla-client-stream) error-code)
+  (error 'server-refused-stream :reason-code error-code :stream stream))
+
+
+
 (defvar *charset-names*
   '(("UTF-8" . :utf-8))
   "Translation table from header charset names to FLEXI-STREAM keywords.")

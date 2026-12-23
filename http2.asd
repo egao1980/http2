@@ -5,20 +5,14 @@
   :author "Tomáš Zellerin <tomas@zellerin.cz>"
   :license  "MIT"
   :serial t
-  :depends-on ("trivial-gray-streams" "flexi-streams"
-                                      "anaphora" "gzip-stream" "alexandria"
-                                      "trivial-utf-8"
-                                      "chipz"
-                                      "mgl-pax"
-                                      "cl+ssl")
-  :components ((:file "package")
-               (:module "core"
+  :depends-on ("anaphora" "trivial-utf-8" "chipz" "mgl-pax")
+  :components ((:module "core"
                 :components ((:file "utils")
+                             (:file "package")
                              (:file "buffer-pool")
-                             (:file "pipe")
                              (:file "errors")
                              (:file "hpack")
-#+nil                             (:file "glossary")
+                             #+nil                             (:file "glossary")
                              (:file "frames/http2-stream")
                              (:file "classes")
                              (:file "frames")
@@ -37,10 +31,11 @@
   :author "Tomáš Zellerin <tomas@zellerin.cz>"
   :license  "MIT"
   :serial t
-  :depends-on ("http2/core" "bordeaux-threads")
+  :depends-on ("http2/core" "bordeaux-threads" "gzip-stream" "flexi-streams")
   :pathname "core"
   :components ((:file "stream-based-connections")
-                 (:file "payload-streams")))
+               (:file "pipe")
+               (:file "payload-streams")))
 
 (defsystem "http2/client"
   :description "An example of http/2 client"
@@ -49,7 +44,8 @@
   :serial t
   :pathname "client"
   :depends-on ("cl+ssl" "puri" "http2/stream-based")
-  :components ((:file "client-utils")
+  :components ((:file "package")
+               (:file "client-utils")
                (:file "client")
                (:file "tutorials")))
 
@@ -61,10 +57,11 @@
   :pathname "server"
   ;; FIXME: is /tls really needed?
   :depends-on ("puri" #+nil "http2/tls" "http2/core" "http2/stream-based" "http2/openssl")
-  :components ((:file "socket-dispatcher")
+  :components ((:file "scheduler")
+               (:file "package")
+               (:file "socket-dispatcher")
                (:file "logging")
-               (:file "dispatch")
-               (:file "scheduler")))
+               (:file "dispatch")))
 
 (defsystem "http2/server/threaded"
   :description "An example of http/2 server"
@@ -79,8 +76,9 @@
 
 (defsystem "http2"
   :version "2.1"
-  :depends-on ("http2/client" "http2/server" "http2/server/poll")
-  :components ((:file "overview"))
+  :depends-on ("http2/client" "http2/server" "http2/server/poll" "http2/pooled-class")
+  :components ((:file "package")
+               (:file "overview"))
   :description "HTTP/2 library, including a sample client and server.
 
 The system also supports TEST-OP to run the test suite."
@@ -117,24 +115,28 @@ Run these patterns against servers."
 
 (defsystem "http2/tcpip"
   ;; note: it has to depend on cl+ssl
-  :depends-on ("cffi" "mgl-pax" "anaphora" "cl+ssl")
+  :depends-on ("cffi" "mgl-pax" "anaphora" "cl+ssl"
+                      "http2/core" ;  for utils
+                      )
   :defsystem-depends-on ("cffi-grovel")
-  :components ((:file "package")
-               (:cffi-grovel-file "server/poll-grovel")
-               (:file "server/tcpip")))
+  :pathname "server"
+  :components ((:file "tcpip-package")
+               (:cffi-grovel-file "poll-grovel")
+               (:file "tcpip")))
 
 (defsystem "http2/openssl"
   :defsystem-depends-on ("cffi-grovel")
   :depends-on ("cffi" "mgl-pax" "anaphora" "http2/tcpip" "http2/core")
   :pathname "tls"
-  :components ((:cffi-grovel-file "openssl-grovel")
+  :components ((:file "openssl-package")
+               (:cffi-grovel-file "openssl-grovel")
                (:file "openssl")))
 
 (asdf:defsystem "http2/server/poll"
-  :description "Asyncronous polling implementations of HTTP2 server."
+  :description "Asynchronous polling implementations of HTTP2 server."
   :author "Tomáš Zellerin <tomas@zellerin.cz>"
   :serial t
-  :depends-on ("mgl-pax" "puri" "http2/server/shared" "http2/openssl" "let-over-lambda")
+  :depends-on ("mgl-pax" "puri" "http2/server/shared" "http2/openssl")
   :pathname "server"
   :components ((:file "poll-openssl")
                (:file "poll-server")))
@@ -147,10 +149,19 @@ Run these patterns against servers."
   :depends-on ("http2/server/threaded" "http2/server/poll")
   :pathname "server")
 
+(asdf:defsystem "http2/pooled-class"
+  :description "MOP based implementation of pooled classes."
+  :author "Tomáš Zellerin <tomas@zellerin.cz>"
+  :serial t
+  :depends-on ("closer-mop" "mgl-pax")
+  :pathname "pooled-class/"
+  :components ((:file "package")
+               (:file "pool-class")))
+
 (asdf:defsystem "http2/server/demo"
   :description "Demo content for the HTTP/2 server."
   :author "Tomáš Zellerin <tomas@zellerin.cz>"
   :serial t
-  :depends-on ("http2/server" "cl-who" "parenscript" "let-over-lambda")
+  :depends-on ("http2/server" "cl-who" "parenscript")
   :pathname "server"
   :components ((:file "demo")))

@@ -371,7 +371,7 @@ keep what did not fit."
 
 The callback is called with two parameters, client application data (opaque) and vector of OCTETS-NEEDED octets. It should return two values, new callback and new expected size."
   (multiple-value-call #'set-next-action client
-    (funcall (client-io-on-read client) (client-application-data client) vec)))
+    (funcall (client-io-on-read client) (client-application-data client) vec 0 (length vec))))
 
 (defun select-next-action (client)
   "One of possible next actions consistent with the state of the client, or
@@ -527,29 +527,34 @@ Repeat on partial write."
 
 (defconstant +client-preface-length+ (length http2/core:+client-preface-start+))
 
-(defclass poll-server-connection (server-http2-connection
-                                   routing-mixin
+(defclass poll-server-connection-mixin ()
+  ((client :accessor get-client :initarg :client)))
+
+(defclass poll-server-connection (poll-server-connection-mixin
+                                  server-http2-connection
+                                  routing-mixin
                                   logging-connection-mixin)
-  ((client :accessor get-client :initarg :client))
+  ()
   (:default-initargs :stream-class 'vanilla-server-stream)
   (:documentation "The poll server connection has a client object and send data to it."))
 
-(defmethod queue-frame ((connection poll-server-connection) frame)
+(defmethod queue-frame ((connection poll-server-connection-mixin) frame)
   (with-slots (client) connection
     (unless (plusp (client-fd client))
       (error 'end-of-file :stream connection))
     (send-unencrypted-bytes client frame nil)))
 
+#+nil
 (defmethod queue-frame-region ((connection poll-server-connection) frame start
-                                           length)
+                               length)
   (call-next-method)
-  ; this fails due to non-simpleness of arriving
-#+nil  (with-slots (client) connection
-    (unless (plusp (client-fd client))
-      (error 'end-of-file :stream connection))
-    (send-unencrypted-bytes client frame nil start length)))
+                                        ; this fails due to non-simpleness of arriving
+  #+nil  (with-slots (client) connection
+           (unless (plusp (client-fd client))
+             (error 'end-of-file :stream connection))
+           (send-unencrypted-bytes client frame nil start length)))
 
-(defmethod flush-http2-data ((connection poll-server-connection))
+(defmethod flush-http2-data ((connection poll-server-connection-mixin))
   (encrypt-and-send (get-client connection)))
 
 (defun make-tls-endpoint (socket ctx application-data idx)
@@ -598,6 +603,7 @@ reading of the client hello."
     client))
 
 (defun handle-client-io (client dispatcher)
+  (declare (inline call-with-poll-info))
   (call-with-poll-info dispatcher (client-fdset-idx client)
                        (lambda (input-ready output-ready err-or-hup)
                          (when input-ready  (add-state client 'can-read-port))
@@ -719,7 +725,7 @@ is not from scheduler)"
     (let*
         ((no-task-time (if (get-clients dispatcher) poll-timeout no-client-poll-timeout))
          (timeout (compute-poll-timeout-value no-task-time))
-         (scheduler-time (round (* 1000.0 (time-to-action (car (get-scheduled-tasks *scheduler*)))))))
+         (scheduler-time (round (* 1000.0 (inactivity-time *scheduler*)))))
       (cond
         ((and (scheduler-empty-p *scheduler*) (eql no-task-time :∞))
          ;; Wait till next task available or forever.]
@@ -739,13 +745,17 @@ is not from scheduler)"
      (dolist (client (get-clients ,dispatcher))
        (close-client-connection client dispatcher "End of loop"))))
 
+(defgeneric post-shut-down (dispatcher)
+  (:method (dispatcher) nil))
+
 (defun do-shut-down (dispatcher reason)
   (log-dispatcher-event dispatcher reason)
   (dolist (client (get-clients dispatcher))
     (http2/core::send-go-away-no-error (client-application-data client) reason)
-    (do-available-actions client) ; send go-away if can without waiting
+    (do-available-actions client)       ; send go-away if can without waiting
     (cleanup-connection (client-application-data client) reason)
-    (close-client-connection client dispatcher reason)))
+    (close-client-connection client dispatcher reason))
+  (post-shut-down dispatcher))
 
 (defun serve-tls (listening-socket dispatcher)
   "Serve TLS communication on the LISTENING-SOCKET using DISPATCHER.
@@ -845,10 +855,10 @@ from C code."
         (*scheduler* (make-instance 'scheduler)))
     (serve-tls socket dispatcher)))
 
-(defmethod get-peer-name ((connection poll-server-connection))
+(defmethod get-peer-name ((connection poll-server-connection-mixin))
     (http2/tcpip:fd-to-ip (http2/server/poll::client-fd  (get-client connection))))
 
-(defmethod stop-server ((dispatcher detached-poll-dispatcher))
+(defmethod stop-server ((dispatcher detached-poll-dispatcher) wait)
   ;; Simply killing the server makes hard to correctly free the ssl.
   ;; So we just signal and let the dispatcher clean it up.
   "Flag the dispatcher that it should shut down. Presently does not force the
@@ -856,7 +866,8 @@ dispatcher to wake from possible sleep, so it could not get the message
 immediately. For now, live with that, or set poll timeouts (e.g., in test suites)."
   (bordeaux-threads:interrupt-thread  (get-thread dispatcher)
                                       (lambda (dispatcher) (setf (get-shut-down dispatcher) t))
-                                      dispatcher))
+                                      dispatcher)
+  (when wait (bordeaux-threads:join-thread (get-thread dispatcher))))
 
 
 ;;;; HTTP2 TLS async client

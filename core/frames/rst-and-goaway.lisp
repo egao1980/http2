@@ -2,7 +2,8 @@
 
 (defsection @rst
     ()
-  (peer-resets-stream generic-function))
+  (peer-resets-stream generic-function)
+  (report-error generic-function))
 
 (defgeneric peer-resets-stream (stream error-code)
   (:method ((stream (eql :closed)) error-code))
@@ -70,13 +71,15 @@ error was reported.")
 We detected a HTTP2-STREAM-ERROR in a peer frame. So we send a RST frame, raise
 appropriate warning in case someone is interested, close affected stream, and
 continue."
-  (let ((e (apply #'make-instance error-class :stream stream args)))
+  (let ((e (if (symbolp error-class) (apply #'make-instance error-class :stream stream args)
+               error-class)))
     (declare (http-stream-error e))
     ;; The error object is created in advance to be able to get its code.
+    (report-error stream e)
     (unless (eql stream :closed)
       (write-rst-stream-frame stream (get-code e))
-      (flush-http2-data (get-connection stream)))
-    (close-http2-stream stream 'e)
+      (flush-http2-data (get-connection stream))
+      (close-http2-stream stream e))
     (error e)))
 
 (define-frame-type 7 :goaway-frame
@@ -130,6 +133,12 @@ continue."
                       (map 'vector 'char-code debug))
   (handler-case (flush-http2-data connection)
     (cannot-flush () nil)))
+
+(defgeneric report-error (stream err)
+  (:documentation
+   "Called when an error is signalled. This is intended as a hook to log the error
+in some way.")
+  (:method (object err)))
 
 (defun connection-error (class connection &rest args)
   "Send \\GOAWAY frame to the PEER and raise the CONNECTION-ERROR[condition]."

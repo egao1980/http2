@@ -255,16 +255,45 @@ C.2.  Header Field Representation Examples ; ;
   (fiasco:signals decode-error
     (do-decoded-headers (constantly nil) (make-instance 'hpack-context) (vector-from-hex-text text))))
 
-(fiasco:deftest test-header-too-big-string ()
-  "If the signalled size of a encoded string exceeds limit, do not make that
-string."
-  (verify-decoder-error "00FFD4D18C6318C6318C6318"))
-
 (fiasco:deftest test-header-neg-index ()
   "Would build a too big string"
   (verify-decoder-error "0FFD4D18C6318C6318C63180"))
 
 (fiasco:deftest test-header-zero-index ()
   "Try to get index zero of static page")
+
+(fiasco:deftest test-invalid-headers ()
+  (let ((res (compile-headers `(("hell o" "Ahoj" :huffman t)
+                                ("hell o" "Ahoj" :huffman nil)
+                                ("Helloo" "Ahoj" :huffman nil)
+                                ("Hellop" "Ahoj" :huffman t)
+                                (,(make-array 4197 :element-type 'character :initial-element #\a) "ok" :huffman nil)
+                                (,(make-array 4197 :element-type 'character :initial-element #\a) "ok" :huffman t))
+                              nil)))
+    (do-decoded-headers
+        (lambda (a b)
+          (fiasco:is (typep a 'invalid-string))
+          (fiasco:is (member (compute-header-size (list a b)) '(42 4231))))
+      nil res 0 (length res))))
+
+(fiasco:deftest test-invalid-headers-values ()
+  "Characters codes with 0, 10, 13 should be declined on decode in value.
+Long strings are also rejected.
+
+Whitespaces at start and end are not rejected yet in decode, but later in evaluation, so this is not tested here."
+  (let ((res (compile-headers `(("hello" ,(format nil "~c" (code-char 0)):huffman t)
+                                ("hello" ,(format nil "~c" (code-char 0)):huffman nil)
+                                ("hello" ,(format nil "~c" (code-char 10)):huffman t)
+                                ("hello" ,(format nil "~c" (code-char 10)):huffman nil )
+                                ("hello" ,(format nil "~c" (code-char 13)):huffman t)
+                                ("hello" ,(format nil "~c" (code-char 13)):huffman nil )
+                                ("hello" ,(make-array 4197 :element-type 'character :initial-element #\a) :huffman nil)
+                                ("hello" ,(make-array 4197 :element-type 'character :initial-element #\a) :huffman t))
+                              nil)))
+    (do-decoded-headers
+        (lambda (a b)
+          (fiasco:is (typep b 'invalid-string))
+          (fiasco:is (member (compute-header-size (list a b)) '(38 4234))))
+      nil res 0 (length res))))
 
 ;;;; Can we test a long huffman padding?

@@ -6,12 +6,21 @@
   (get-streams generic-function)
   (get-connection generic-function)
   (stream-collection class)
-  (http2-stream-minimal class))
+  (http2-stream-minimal class)
+  (http2-stream-state type)
+)
 
 (defgeneric get-streams (connection)
 )
 
 (export '(state connection))
+
+(deftype http2-stream-state ()
+  "HTTP2 state. Currently a symbol from fixed list, might be a number in future."
+  ;; The stream code sets HTTP2/CORE symbols, not ones of this package.
+  '(member idle open closed
+    half-closed/local half-closed/remote
+    reserved/local reserved/remote))
 
 (defclass http2-stream-minimal (flow-control-mixin)
   ((connection       :accessor get-connection       :initarg :connection
@@ -105,18 +114,27 @@ MAYBE-END-STREAM "
 
 ;;;; Streams lifecycle
 ;;;; Create
+
+(defun create-new-stream (connection stream-id state pars)
+  "Create a new stream in the connection and add it to the stream list.
+
+This is called both for locally and remotely open streams."
+  (let ((new-stream
+          (apply #'make-instance (get-stream-class connection)
+                 :stream-id stream-id
+                 :peer-window-size (get-initial-peer-window-size connection)
+                 :window-size (get-initial-window-size connection)
+                 :connection connection
+                 :state state
+                 pars)))
+    (push new-stream (get-streams connection))
+    new-stream))
+
 (defun create-new-local-stream (connection &optional pars)
   "Create new local stream of default class on CONNECTION. Additional PARS are
 passed to the make-instance"
-  (let ((stream (apply #'make-instance (get-stream-class connection)
-                       :stream-id (get-id-to-use connection)
-                       :peer-window-size (get-initial-peer-window-size connection)
-                       :window-size (get-initial-window-size connection)
-                       :connection connection
-                       :state 'open
-                       pars)))
+  (let ((stream (create-new-stream connection  (get-id-to-use connection) 'open pars)))
     (incf (get-id-to-use connection) 2)
-    (push stream (get-streams connection))
     stream))
 
 (defun peer-opens-http-stream-really-open (connection stream-id state)
@@ -126,14 +144,7 @@ passed to the make-instance"
                       :max-seen-so-far (get-last-id-seen connection)))
   ;; todo: count and check open streams
   (setf (get-last-id-seen connection) stream-id)
-  (push (make-instance (get-stream-class connection)
-                       :stream-id stream-id
-                       :state state
-                       :window-size (get-initial-window-size connection)
-                       :peer-window-size (get-initial-peer-window-size connection)
-                       :connection connection)
-        (get-streams connection))
-  (car (get-streams connection)))
+  (create-new-stream connection stream-id state nil))
 
 ;;;; change state
 (defun change-state-on-write-end (http-stream)

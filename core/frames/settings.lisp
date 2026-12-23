@@ -43,7 +43,7 @@ The setting relates to the CONNECTION. NAME is a keyword symbol (see
   (:method (connection (name (eql :max-frame-size)) value)
     (if (>= 16777215 value 16384)
         (setf (get-max-peer-frame-size connection) value)
-        (connection-error 'incorrect-frame-size-value
+        (connection-error 'incorrect-frame-size-value connection
                           :value value)))
 
   (:method (connection (name (eql :no-rfc5740-priorities)) value)
@@ -105,7 +105,7 @@ recieved order."
       (cond
         ((get-flag flags :ack)
          (when (plusp length)
-           (error "Ack settings frame must be empty. We should close connection."))
+           (connection-error 'incorrect-ack-frame-size connection))
          (peer-acks-settings connection))
         (t
          (unless (zerop (mod length 6))

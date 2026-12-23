@@ -1,10 +1,12 @@
 (in-package http2/server)
 
 (defsection @logging (:title "Server logging")
-  "By default, vanilla servers log basic information. Current implementation logs
-to the *STANDARD-OUTPUT* via *LOG-STREAM*. The specific output is subject to
-change. For fixed output you can implement your own logging using provided
-interface.
+  "Vanilla servers can and do log basic information such as dispatcher start and
+stop, client connection and disconnection, stream processing and stream
+closed. Vanilla server implementation logs to the *STANDARD-OUTPUT* via
+*LOG-STREAM*. The specific output is intended for human use and is subject to
+changes. For fixed output you can implement your own logging using provided
+interface functions.
 "
   (*log-stream* (variable '*standard-output*))
   (logging-connection-mixin class)
@@ -28,7 +30,8 @@ and do not rely on integer interface."
   (+log-connect+ variable)
   (+log-disconnect+ variable)
   (+log-process-data+ variable)
-  (+log-stream-closed+ variable))
+  (+log-stream-closed+ variable)
+  (+log-error+ variable))
 
 (defconstant +log-all+ -1 "Value for *LOGGED-EVENTS* to log everything")
 (defconstant +log-nothing+ 0 "Value for *LOGGED-EVENTS* to stop logging")
@@ -38,6 +41,7 @@ and do not rely on integer interface."
 (defconstant +log-process-data+ 2 "Stream starts processing the request. Hooks to PEER-ENDS-HTTP-STREAM.")
 (defconstant +log-stream-closed+ 3 "Stream is closed. Hooks to CLOSE-HTTP2-STREAM.")
 (defconstant +log-dispatcher-events+ 4 "Dispatcher starts, stops, or changes significantly.")
+(defconstant +log-error+ 5 "Stream and connection errors.")
 
 (defun log-event (old event set)
   "Modified log event list to add or remove EVENT."
@@ -62,6 +66,7 @@ stops logging disconnects.")
     (set-log-event val +log-stream-closed+ nil)
     (set-log-event val +log-process-data+ t)
     (set-log-event val +log-dispatcher-events+ t)
+    (set-log-event val +log-error+ t)
     val)
   "Specifies what events to log. Set it to +log-all+ or +log-nothing+, and use
 SET-LOG-EVENT to fine tune what is logged.")
@@ -118,4 +123,9 @@ some reason."
   (when-logging +log-disconnect+
     (format *log-stream* "~&~A Disconnected ~a~%"
             (get-peer-name connection) error)
+    (force-output *log-stream*)))
+
+(defmethod report-error ((object http2-stream) error)
+  (when-logging +log-error+
+    (format *log-stream* "~&~a Reset ~A - ~a~%" (get-peer-name (get-connection object)) object error)
     (force-output *log-stream*)))

@@ -8,6 +8,7 @@
   (write-buffer-connection-mixin class)
   (get-max-peer-frame-size generic-function)
   (frame-context class)
+  (*catch-errors* variable)
 
 
   (@frame-writes section))
@@ -24,7 +25,7 @@
 
 (defgeneric handle-undefined-frame (connection type flags data)
   (:method (connection type flags data)
-    (warn 'unimplemented-feature :format-control "Frame type ~a is not supported" type))
+    (warn 'unimplemented-feature :format-control "Frame type ~a is not supported" :format-arguments (list type)))
   (:documentation
    "Callback that is called when a frame of unknown type is received."))
 
@@ -233,7 +234,8 @@ Apart from name and documentation, each frame type keeps this:
    :receive-fn (let ((type type))
                  (lambda (stream-or-connection flags)
                    (declare (ignore stream-or-connection))
-                   (lambda (connection data)
+                   (lambda (connection data start size)
+                     (declare (ignore start size))
                      (handle-undefined-frame connection type flags data)
                      (values
                       #'parse-frame-header 9))))))
@@ -554,7 +556,7 @@ This function is primarily factored out to be TRACEd to see arriving frames."
 (declaim (ftype receiver-fn read-padding-from-vector parse-frame-header))
 
 (defun parse-frame-header (connection header &optional (start 0) (end (length header)))
-  "Parse header (9 octets array) and return two values, a function to parse
+  "Parse a header (9 octets array) and return two values, a function to parse
 following data (that can be again #'PARSE-FRAME-HEADER if there is no payload),
 and size of data that the following function expects."
 ;;;  +-----------------------------------------------+
@@ -583,7 +585,6 @@ and size of data that the following function expects."
            ;; FIXME:
            ;; - for most frame types, read full data then
            ;; - for data and maybe headers frame read as it goes
-
            (when (> length (the frame-size (get-max-frame-size connection)))
              ;; fixme: sometimes connection error.
              (connection-error 'too-big-frame connection
@@ -632,6 +633,12 @@ FIXME: might be also continuation-frame-header"
                  (aref *frame-types* (& 3))  (& 4) (get-flag-keywords (& 3) (& 2))
                  (when (plusp (sb-debug:arg 5)) (& 5)) (& 6))))
 
+(defvar *catch-errors* t
+  "When set (default), ignore http-stream-error in the loop - that is, assume the
+stream was closed and go on.
+
+It is set to nil when testing the error handling code.")
+
 (defun process-frames (connection data)
   "Process DATA as frames by CONNECTION."
   (declare (type octet-vector data)
@@ -643,5 +650,13 @@ FIXME: might be also continuation-frame-header"
     for old-size of-type frame-size = size
     while (> end start)
     do
-       (multiple-value-setq (fn size) (funcall fn connection data start (min end (+ start size))))
+       (multiple-value-setq (fn size)
+         ;; Simple handler-case did not work with the *catch-error*
+         (handler-bind ((http-stream-error (lambda (err)
+                                             (declare (ignore err))
+                                             (when *catch-errors*
+                                               (setq fn #'parse-frame-header
+                                                     size 9)
+                                               (continue)))))
+           (funcall fn connection data start (min end (+ start size)))))
        (incf start old-size)))

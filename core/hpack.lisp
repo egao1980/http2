@@ -26,7 +26,9 @@ maximum header size limit."
   (do-decoded-headers function)
   (*max-string-size* variable)
   (decode-error condition)
-  (compute-header-size function))
+  (compute-header-size function)
+  (invalid-string type)
+  (invalid-string-reason function))
 
 (defsection @hpack-encode (:title "Encoding headers to send")
   (compile-headers function)
@@ -118,6 +120,10 @@ twice for each connection, once for each direction of communication."))
 (deftype context-table-element ()
   '(or cons string))
 
+(defstruct (invalid-string (:print-object (lambda (o out) (format out "<string length ~a>" (invalid-string-size o)))))
+  "Placeholder for an invalid string. This is needed to account for the string size
+in cache eviction calculations."
+  string size reason)
 
 (define-condition decode-error (error)
   ()
@@ -170,16 +176,18 @@ table. Return the index, or NIL if not found."
                   (lambda (a) (if (consp a) (car a) a))
                   nil))
 
+(defun item-size (name)
+  (cond
+    ((keywordp name) (1+ (length (symbol-name name))))
+    ((stringp name) (length name))
+    ((typep name 'invalid-string) (invalid-string-size name))))
+
 (defun compute-header-size (header)
   "Size of the header for dynamic cache purposes: 32 octets plus header and name
 sizes, including leading : at special header names.
 
 Same value is used to compute headers size for purpose of header size limiting."
-  (let* ((name (first header))
-         (keyword (keywordp name)))
-    (+ (if keyword 33 32)
-       (length (if keyword (symbol-name name) name))
-       (length (second header)))))
+  (+ 32 (item-size (first header)) (item-size (second header))))
 
 (defun update-dynamic-table-size (context new-size)
   "Update dynamic table for new size that is smaller than the previous one. This is
@@ -410,10 +418,10 @@ Return the fillable vector."
     (write-integer-to-array array integer bit-size mask)
     array))
 
-(defun read-huffman (len data start)
+(defun read-huffman (len data start is-header)
   "Read Huffman coded text of length LEN from STREAM."
   ;; FIXME: split out http2 utils so that we can have package hierarchy
-  (values (decode-huffman data start (+ start len)) (+ start len)))
+  (values (decode-huffman data start (+ start len) is-header) (+ start len)))
 
 (defvar *max-string-size* 4096
   "Maximum size a header string can have. This is to limit possible exhaustion attacks. See [RFC](https://datatracker.ietf.org/doc/html/rfc7541#section-7.4).")
@@ -423,26 +431,46 @@ Return the fillable vector."
    (data :accessor get-data :initarg :data))
   (:report "Header bigger than *max-string-size* was received for decoding."))
 
-(defun read-string-from-stream (data start end)
-  "Read string literal from a STREAM as defined in RFC7541 sect 5.2. "
+(defun invalid-header-char-p (is-header code)
+  (if is-header
+      (or (<= code #x20) (<= #x41 code #x5a) (<= #x7f code))
+      (position code #(0 10 13))))
+
+(defun read-string-from-stream (data start end &optional is-header)
+  "Read string literal from a STREAM as defined in RFC7541 sect 5.2.
+
+Return placeholder for invalid headers. Invalidity depends on context, for
+headers (when IS-HEADER is set) it is more strict.
+
+Second value is index to the end of processed data."
   (let* ((octet0 (aref data start)))
     (incf* start end)
     (multiple-value-bind (size start)
         (get-integer-from-octet octet0 7 data start end)
       (when (> size *max-string-size*)
-        (error 'header-string-too-long :size size :data data))
+        (return-from read-string-from-stream
+          (values (make-invalid-string
+                   :string "<too long>"
+                   :size size :reason 'header-string-too-long) (+ start size))))
       (when (> (+ start size) end)
         (error 'incomplete-header))
       (if (plusp (ldb (byte 1 7) octet0))
-          (values (read-huffman size data start) (+ size start))
-          (loop with res = (make-array size
-                                       :element-type 'character)
+          (values (read-huffman size data start is-header) (+ size start))
+          (loop with res = (make-array size :element-type 'character)
                 and string-end = (+ size start)
                 ;; TODO: 2025-01-30: map-into? replace? map?
                 ;; ... nothing seems to match
                 for i from start below string-end
                 for j from 0
-                do  (setf (aref res j) (code-char (aref data i)))
+                for code = (aref data i)
+                when (invalid-header-char-p is-header code)
+                  ;; A field name MUST NOT contain characters in the ranges 0x00-0x20, 0x41-0x5a, or 0x7f-0xff (all ranges inclusive). This specifically excludes all non-visible ASCII characters, ASCII SP (0x20), and uppercase characters ('A' to 'Z', ASCII 0x41 to 0x5a)
+                  do (return (values (make-invalid-string :size size
+                                                          :string res
+                                                          :reason (format nil "Invalid character code ~x (~c)" code (code-char code)))
+                                     string-end))
+                do
+                   (setf (aref res j) (code-char code))
                 finally (return (values res string-end)))))))
 
 
@@ -471,7 +499,7 @@ Use USE-BITS from the OCTET0 for name index"
 (defun read-literal-header-field-new-name (data start end)
   "See 6.2.1 fig. 7, and 6.2.2. fig. 9 -
 Neither name of the header nor value is in table, so read both as literals."
-  (multiple-value-bind (key start) (read-string-from-stream data start end)
+  (multiple-value-bind (key start) (read-string-from-stream data start end t)
     (when (>= start end)
       (signal 'incomplete-header))
     (multiple-value-bind (value start) (read-string-from-stream data start end)
@@ -484,28 +512,27 @@ VALUE) using dynamic table CONTEXT. Update CONTEXT appropriately.
 Can also return NIL if no header is available if it is not detected earlier; this can happen, e.g., when there is a zero sized continuation header frame.."
   (let ((octet0 (aref data start)))
     (incf* start end)
-    (handler-case
-        (cond
-          ((plusp (ldb (byte 1 7) octet0)) ;; 1xxx xxxx
-           (multiple-value-bind (idx start) (get-integer-from-octet octet0 7 data start end)
-             (values (read-from-tables idx context) start)))
-          ((= #x40 octet0) ;; 0100 0000 - fig. 7
-           (multiple-value-bind (header start)
-               (read-literal-header-field-new-name data start end)
-             (values (add-dynamic-header context header) start)))
-          ((plusp (ldb (byte 1 6) octet0)) ;; 01NN NNNN
-           (multiple-value-bind (data start)
-               (read-literal-header-indexed-name octet0 context 6 data start end)
-             (values (add-dynamic-header context data) start)))
-          ((zerop (logand #xef octet0)) ;; 000x 0000 - fig. 9 and 11
-           (read-literal-header-field-new-name data start end))
-          ((zerop (ldb (byte 3 5) octet0)) ;; 000X NNNN
-           (read-literal-header-indexed-name octet0 context 4 data start end))
-          (t                            ; 001x xxxx
-           (multiple-value-bind (res start)
-               (get-integer-from-octet octet0 5 data start end)
-             (update-dynamic-table-size context res)
-             (values nil start)))))))
+    (cond
+      ((plusp (ldb (byte 1 7) octet0)) ;; 1xxx xxxx
+       (multiple-value-bind (idx start) (get-integer-from-octet octet0 7 data start end)
+         (values (read-from-tables idx context) start)))
+      ((= #x40 octet0) ;; 0100 0000 - fig. 7
+       (multiple-value-bind (header start)
+           (read-literal-header-field-new-name data start end)
+         (values (add-dynamic-header context header) start)))
+      ((plusp (ldb (byte 1 6) octet0)) ;; 01NN NNNN
+       (multiple-value-bind (data start)
+           (read-literal-header-indexed-name octet0 context 6 data start end)
+         (values (add-dynamic-header context data) start)))
+      ((zerop (logand #xef octet0)) ;; 000x 0000 - fig. 9 and 11
+       (read-literal-header-field-new-name data start end))
+      ((zerop (ldb (byte 3 5) octet0)) ;; 000X NNNN
+       (read-literal-header-indexed-name octet0 context 4 data start end))
+      (t                            ; 001x xxxx
+       (multiple-value-bind (res start)
+           (get-integer-from-octet octet0 5 data start end)
+         (update-dynamic-table-size context res)
+         (values nil start))))))
 
 (defun do-decoded-headers (fn context data &optional (start 0) (end (length data)))
   "Call FN on each header decoded from DATA between START and END.
@@ -576,16 +603,51 @@ following headers, as this would desync the context."
     "The code-and-code-size table from the RFC 7541 (hpack) appendix B")
 
   (defun make-cond-branch (i prefix code)
-    "Return decoder code for I matching PREFIX among codes."
-    (let ((data (remove i code :key (lambda (a) (ldb (byte prefix (- (second a) prefix)) (first a)))
-                               :test-not '=)))
-      (cond ((cdr data)
+    "Return decoder code for I matching PREFIX among codes.
+
+CODE is list of possible matches, each of form (value length-of-value character code).
+
+E.g., code A -> 0, B -> 10, C -> 11 is encoded as '((0 1 65) (2 2 66) (3 2 67)))
+
+and
+
+```cl-transcript
+(http2/hpack::make-cond-branch 0 1 '((0 1 65) (2 2 66) (3 2 67)))
+=> (HTTP2/HPACK::EMIT-IF-VALUE #\A)
+
+```
+
+```cl-transcript
+(http2/hpack::make-cond-branch 1 1 '((0 1 65) (2 2 66) (3 2 67)))
+=> (PROGN
+    (UPDATE-VARARS 1)
+    (CASE PREFIX
+      (0 (EMIT-IF-VALUE #\B))
+      (1 (EMIT-IF-VALUE #\C))))
+```
+"
+
+
+    (let* ((data (remove i code :key (lambda (a)
+                                       (destructuring-bind (to-match length result) a
+                                         (declare (ignore result))
+                                         (ldb (byte prefix (- length prefix)) to-match)))
+                                :test-not '=))
+           (code (third (car data))) ; candidate match, if the value is only one matching
+           (not-for-header  (or (<= code #x20) (<= #x41 code #x5a) (<= #x7f code))))
+      (cond ((cdr data) ;; more than one match
              (decode-octet-fn
               (mapcar (lambda (a) (list (ldb (byte (- (second a) prefix) 0) (car a)) (- (second a) prefix) (third a))) data)))
-            ((= (third (car data)) 256)
-             '(return-from decode-huffman-to-stream))
+            ((= code 256)
+             '(return-from decode-huffman-to-stream invalid))
+            ((member code '(0 10 13))
+             `(progn
+                (setf invalid 'bad-char)
+                (emit ,(code-char code))))
+            (not-for-header
+             `(emit-if-value ,(code-char code)))
             (t
-             `(emit ,(code-char (third (car data))))))))
+             `(emit ,(code-char code))))))
 
   (defun decode-octet-fn (&optional (codes
                                      (loop for i from 0 for c across *huffman-code*
@@ -597,9 +659,9 @@ following headers, as this would desync the context."
            ,@(loop for idx from 0 to (1- (expt 2 min-prefix))
                    collect `(,idx ,(make-cond-branch idx min-prefix codes))))))))
 
-
-(defun decode-huffman-to-stream  (char-stream bytes start end &optional (nr 0) (nr-size 0) (prefix 0))
-  (let ((idx start))
+(defun decode-huffman-to-stream (char-stream bytes start end is-header &optional (nr 0) (nr-size 0) (prefix 0))
+  (let ((idx start)
+        invalid)
     (declare ((unsigned-byte 16) nr)
              ((integer 0 35) nr-size prefix)
              (optimize speed)
@@ -607,10 +669,10 @@ following headers, as this would desync the context."
              (octet-vector bytes))
     (macrolet ((decode ()
                  (decode-octet-fn)))
-      (flet ((update-vars (min-prefix)
+      (labels ((update-vars (min-prefix)
                (declare (optimize (safety 1)))
                (when (> min-prefix nr-size)
-                 (when (>= idx end) (return-from decode-huffman-to-stream))
+                 (when (>= idx end) (return-from decode-huffman-to-stream invalid))
                  (let ((old nr))
                    (setf nr 0
                          (ldb (byte 8 8) nr) old
@@ -620,14 +682,25 @@ following headers, as this would desync the context."
                (setf prefix (ldb (byte min-prefix (- nr-size min-prefix)) nr))
                (decf nr-size min-prefix)
                (setf nr (ldb (byte nr-size 0) nr)))
-             (emit (char) (write-char char char-stream)))
+             (emit (char)
+               (write-char char char-stream))
+             (emit-if-value (char)
+               (when is-header (setf invalid 'bad-char))
+               (emit char)))
         (declare (optimize speed (safety 1) space)
-                 (notinline update-vars emit))
+                 (notinline update-vars emit emit-if-value))
         (loop (decode))))))
 
-(defun decode-huffman (bytes start end)
-  (with-output-to-string (s)
-    (decode-huffman-to-stream s bytes start end)))
+(defun decode-huffman (bytes start end is-header)
+  (let* (error-code
+         (res
+          (with-output-to-string (s)
+            (setf error-code (decode-huffman-to-stream s bytes start end is-header)))))
+    (cond (error-code
+           (make-invalid-string :string res :size (length res) :reason error-code))
+          ((> (length res) *max-string-size*)
+           (make-invalid-string :string "<too long string>" :size (length res) :reason 'too-large-headers))
+          (t res))))
 
 (defun encode-huffman (string res)
   "Convert string to huffman encoding."

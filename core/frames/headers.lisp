@@ -1,4 +1,4 @@
-;;;; Copyright (C) 2023-2025 by Tomas Zellerin
+;;;; Copyright (C) 2023-2026 by Tomas Zellerin
 
 (in-package http2/core)
 
@@ -7,7 +7,8 @@
   (add-header generic-function)
   (process-end-headers generic-function)
   (header-collecting-mixin class)
-  (get-headers (method nil header-collecting-mixin)))
+  (get-headers (method nil header-collecting-mixin))
+  (*max-headers-size* variable))
 
 (defvar *max-headers-size* 8192
   "Maximum allowed size for received headers per stream. Calculated as per RFC. NIL
@@ -19,8 +20,6 @@ SETTINGS frame.")
 (defmethod get-settings append ((connection server-http2-connection))
   "Advise peer on our limit, for a server."
   (when *max-headers-size* `((:max-header-list-size . ,*max-headers-size*))))
-
-
 
 (defclass header-collecting-mixin ()
   ((headers              :accessor get-headers              :initarg :headers
@@ -46,21 +45,40 @@ SETTINGS frame.")
   (:method (connection stream name value)
     #+nil    (warn 'no-new-header-action :header name :stream stream))
   (:method :before (connection stream (name symbol) value)
-    (when (get-seen-text-header stream)
-      (http-stream-error 'pseudo-header-after-text-header stream
-                         :name name
-                         :value value)))
+    (cond ((get-seen-text-header stream)
+           (http-stream-error 'pseudo-header-after-text-header stream
+                              :name name
+                              :value value))
+          ((and (eql :path name) (zerop (length value)))
+           (http-stream-error 'empty-path :name name :value value))))
+  (:method :before (connection stream (name string) value)
+    ;; Connection specific headers
+    (when (member name '("connection" "proxy-connection" "keep-alive" "transfer-encoding" "upgrade")
+                  :test 'equal)
+      (http-stream-error 'connection-level-header stream :name name :value value))
+    (when (equal name "content-length")
+      (with-slots (content-length) stream
+        (when content-length
+          (http-stream-error 'header-error stream :report-text "Duplicated content length" :name name :value value))
+        (handler-case
+            (when (minusp (setf content-length (parse-integer value)))
+                    (http-stream-error 'header-error stream  :report-text "Negative content-length value" :name name :value value))
+          (parse-error ()
+            (http-stream-error 'header-error stream  :report-text "Could not parse content-length value" :name name :value value)))))
+    (when (and (equal name "te") (not (equal value "trailers")))
+      (http-stream-error 'connection-level-header stream :name name :value value))
+    (setf (get-seen-text-header stream) t))
 
   (:method  (connection (stream server-stream) (name symbol) value)
     (case name
       (:method
-          (check-place-empty-and-set-it value get-method))
+          (check-place-empty-and-set-it stream value 'method))
       (:scheme
-       (check-place-empty-and-set-it value get-scheme))
+       (check-place-empty-and-set-it stream value 'scheme))
       (:authority
-       (check-place-empty-and-set-it value get-authority))
+       (check-place-empty-and-set-it stream value 'authority))
       (:path
-       (check-place-empty-and-set-it value get-path))
+       (check-place-empty-and-set-it stream value 'path))
       (t
        (http-stream-error 'incorrect-request-pseudo-header  stream
                           :name name :value value))))
@@ -90,11 +108,14 @@ SETTINGS frame.")
 
   (:method (connection (stream server-stream))
     ;; Headers sanity check
-    (unless (or (equal (get-method stream) "CONNECT")
-                (and (get-method stream) (get-scheme stream) (get-path stream)))
-      (http-stream-error 'missing-pseudo-header stream
-                         :name "One of pseudo headers"
-                         :value 'missing))))
+    (with-slots (method scheme path) stream
+        (unless (or (equal method "CONNECT")
+                    (and method scheme path))
+          (http-stream-error 'missing-pseudo-header stream
+                             :name (cond ((null method) :method)
+                                         ((null scheme) :scheme)
+                                         ((null path) :path))
+                             :value "N/A")))))
 
 (defgeneric apply-stream-priority (stream exclusive weight stream-dependency)
   (:method  (stream exclusive weight stream-dependency)
@@ -129,17 +150,13 @@ arrives. Does nothing, as priorities are deprecated in RFC9113 anyway."))
   "Structure capturing stream priority parameters." exclusive stream-dependency weight)
 
 (defun parse-header-frame* (active-stream data connection flags start length)
-  (handler-case
-      (with-padding-marks (connection flags start end)
-        (when (get-flag flags :priority)
-          (read-priority data active-stream start)
-          (incf start 5)
-          (when (>= start end)
-            (connection-error 'frame-too-small-for-priority connection)))
-        (read-and-add-headers data active-stream start end flags flags))
-    (http-stream-error (e)
-      (close-http2-stream active-stream e)
-      (values #'parse-frame-header 9))))
+  (with-padding-marks (connection flags start end)
+    (when (get-flag flags :priority)
+      (read-priority data active-stream start)
+      (incf start 5)
+      (when (>= start end)
+        (connection-error 'frame-too-small-for-priority connection)))
+    (read-and-add-headers data active-stream start end flags flags)))
 
 (defsection @log-streams ()
   (log-closed-stream function))
@@ -253,6 +270,8 @@ At the beginning, invoke APPLY-STREAM-PRIORITY if priority was present."
                        (replace buffer headers :start1 start)))
                  headers priority)))
 
+(defparameter *known-pseudoheaders* '(":status" ":path"))
+
 (defun read-and-add-headers (data http-stream start end flags header-flags)
   "Read http headers from payload in DATA, starting at START.
 
@@ -265,21 +284,40 @@ continuation flags, if any, so must be separate."
   ;; FIXME: add handler for failure to read full header.
   (let* ((connection (get-connection http-stream))
          (end-headers (get-flag flags :end-headers))
+         (error-code)
          (to-backtrace
            (handler-bind
                ;; Turn all errors during decompression to decompression
-               ;; errors. The exception is header error, where decompression was
-               ;; fine but there was a higher level issue.
+               ;; errors.
                ((error (lambda (e)
-                         (unless (typep e 'header-error)
+                         (unless (typep e 'http-stream-error)
                            (connection-error 'decompression-failed connection :internal-error e)))))
              (do-decoded-headers (lambda (name value)
-                                   (when (and (stringp name) (some 'upper-case-p name))
-                                     (http-stream-error 'lowercase-header-field-name
-                                                        http-stream
-                                                        :name name :value value))
-                                   (add-header connection http-stream name value))
+                                   ;; Generally unacceptable chars and too long
+                                   ;; strings are handled by hpack code, but chars on wrong position needs to be checked here.
+                                   ;; Process all headers before reporting
+                                   (flet ((err (class &rest args) (setf error-code
+                                                                        (apply #'make-instance class :name name :value value args))))
+                                     (cond
+                                       ((and (stringp name) (eql (aref name 0) #\:)
+                                             (stringp value)
+                                             (member name *known-pseudoheaders* :test 'string-equal))
+                                        (add-header connection http-stream (intern (subseq name 1) 'keyword) value))
+                                       ((and (stringp name) (position #\: name))
+                                        (err 'colon-in-field-name))
+                                       ((typep name 'invalid-string)
+                                        (err 'improper-header-field-name :report-text (invalid-string-reason name)))
+                                       ((typep value 'invalid-string)
+                                        (err 'improper-header-field-value :report-text (invalid-string-reason value)))
+                                       ((and (stringp value) (plusp (length value))
+                                             (position (char-code (aref value (1- (length value)))) #(#x20 9)))
+                                        (err 'field-value-ends-with-whitespace))
+                                       ((and (stringp value) (plusp (length value))
+                                             (position (char-code (aref value 0)) #(#x20 9)))
+                                        (err 'field-value-starts-with-whitespace))
+                                       (t (add-header connection http-stream name value)))))
                (get-decompression-context connection) data start end))))
+    (when error-code (http-stream-error error-code http-stream))
     (cond
       ((and end-headers to-backtrace)
        (connection-error 'incomplete-header connection :octets (subseq data to-backtrace end)))
@@ -346,7 +384,7 @@ first on a stream reprioritize the stream (Section 5.3.3). ;
       (unless (= 5 (- length start))
         ;;   A PRIORITY frame with a length other than 5 octets MUST be treated as
         ;;   a stream error (Section 5.4.2) of type FRAME_SIZE_ERROR.
-        (http-stream-error 'incorrect-frame-size http-stream))
+        (http-stream-error 'incorrect-priority-frame-size http-stream))
       (read-priority data http-stream start)))
 
 (define-frame-type 9 :continuation-frame
@@ -398,12 +436,9 @@ expected, and then it is parsed by a different function."
                              :max-frame-size (get-max-frame-size connection)))
          (if (plusp R) (warn 'reserved-bit-set))
          (unless (eq (frame-type-name frame-type-object) :continuation-frame)
-           ; FIXME: make it an object
-           (error "Expected continuation frame and got ~a, should handle this"
-                  (frame-type-name frame-type-object)))
+           (connection-error 'protocol-error connection))
          (unless (= http-stream expected-stream-id)
-           (error "Expected continuation for ~d, got ~d" http-stream
-                  expected-stream-id))
+           (connection-error 'protocol-error connection))
          ;; Note: we use headers-frame for this...
          (let* ((stream-or-connection expected-stream))
            (cond

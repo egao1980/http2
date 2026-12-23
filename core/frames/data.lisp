@@ -98,6 +98,12 @@ Specifically, send data while either
     and flush-mark = (get-flush-mark http-stream)
     with fill-pointer = (fill-pointer buffer)
     for tentative-size = (min peer-frame-size (- fill-pointer offset)) ; how much can we write in one frame
+    initially (when (and (get-to-close http-stream)
+                         (not (member (get-state http-stream) '(closed half-closed/local)))
+                         (zerop (- fill-pointer offset)))
+                ;; No data to send, and close needed
+                (write-buffered-frame http-stream buffer offset 0 t)
+                (return t))
     while (and (>= available-window peer-frame-size) ; window allows to write full frame
                (or (> flush-mark offset)             ; do not buffer flush data
                    (= tentative-size peer-frame-size)))
@@ -224,11 +230,12 @@ the stream or connection, and possibly calls WINDOW-SIZE-INCREMENT-CALLBACK.")
   (:method ((object flow-control-mixin) increment)
     (with-slots (window-size-increment-callback peer-window-size) object
       (incf peer-window-size increment)
-      ;; FIXME: If a sender receives a WINDOW_UPDATE that causes a flow-control window
-      ;; to exceed this maximum, it MUST terminate either the stream or the
-      ;; connection, as appropriate. For streams, the sender sends a RST_STREAM
-      ;; with an error code of FLOW_CONTROL_ERROR; for the connection, a GOAWAY
-      ;; frame with an error code of FLOW_CONTROL_ERROR is sent.
+      (cond
+        ((and (> peer-window-size (1- (expt 2 32)))
+              (typep object 'http2-stream))
+         (http-stream-error 'http-stream-error object :code +flow-control-error+))
+        ((> peer-window-size (1- (expt 2 32)))
+         (connection-error 'connection-error object :code +flow-control-error+)))
       (when window-size-increment-callback
         (continue-long-write object window-size-increment-callback (get-max-peer-frame-size (get-connection object))))))
 #+nil
@@ -298,20 +305,7 @@ This poses several topics:
 - We can buffer all the input and send it when there is an opportunity automatically.
   Problem - potentially conses a lot."
   "Starting from the low-level, options are:"
-  )
-
-(defsection @data-classes (:title "Classes")
-  )
-
-(defclass body-collecting-mixin ()
-  ((body :accessor get-body :initarg :body
-         :documentation "Body of the request as an octet vector.
-
-May be empty if some higher priority mixin (e.g., UTF8-PARSER-MIXIN) processed
-the data."))
-  (:default-initargs :body nil)
-  (:documentation
-   "Collects all data payloads parts to one octet array (unless diverted)."))
+  (http-stream-to-string function))
 
 (defun append-to-body (stream data start end)
   "Append DATA from START to END to the BODY of STREAM.
@@ -347,12 +341,6 @@ converted to proper encoding) into its TEXT slot."))
 HTTP-STREAM-TO-VECTOR then assembles the text from individual chunks."
   (with-output-to-string (*standard-output*)
     (mapc 'princ (nreverse (get-text http-stream)))))
-
-(defclass constant-output-stream (trivial-gray-streams:fundamental-binary-output-stream binary-stream)
-  ((output-buffer :accessor get-output-buffer))
-  (:default-initargs :to-write 0 :to-store 0)
-  (:documentation
-   "Binary stream that accepts new octets to the output-buffer"))
 
 (defun parse-window-update-frame (http-stream flags)
   (declare (ignorable http-stream flags))
@@ -406,30 +394,33 @@ Run PEER-ENDS-HTTP-STREAM callback on the stream if appropriate."
        (maybe-end-stream flags active-stream)
        (values #'parse-frame-header 9)))))
 
-
-
 (defgeneric apply-data-frame (stream payload start end)
   (:documentation
    "STREAM (a HTTP/2 stream) should process received PAYLOAD from the data
-frame from START to END.")
+frame from START to END, and send appropriate window updates.")
 
   ;; FIXME: we should not send small updates
 
+  (:method :before ((stream http2-stream) payload start end)
+    (with-slots (content-length content-received) stream
+      (incf content-received (- end start))
+      (when (and content-length (< content-length content-received))
+        (http-stream-error 'content-length-mismatch stream :expected content-length :actual content-received))))
   (:method (stream payload start end)
     "Just ignore the data and warn about it."
-    (warn 'no-payload-action :class stream))
+    (warn 'no-payload-action :class stream)
+    ;; still send window update
+    )
 
   (:method ((stream body-collecting-mixin) data start end)
     "Concatenate received data to the BODY slot of the object."
-    (append-to-body stream data start end)
-    (with-slots (connection) stream
-      (write-window-update-frame connection (length data))
-      (write-window-update-frame stream (length data)))))
+    (append-to-body stream data start end)))
 
 (defmethod apply-text-data-frame ((stream text-collecting-stream) text)
   (push text (get-text stream)))
 
-(defsection @data-write (:title "Writing"))
+(defsection @data-write (:title "Writing")
+  (write-binary-payload function))
 
 (defun write-binary-payload (connection stream payload &key (end-stream t))
   "Write binary PAYLOAD to the http2 STREAM.
@@ -462,88 +453,15 @@ continues when window size increases."
         (setf window-size-increment-callback #'write-chunk)
         (write-chunk stream)))))
 
-(defsection @lisp-stream-emulation
-    (:title "Emulate Lisp stream over frames")
+(defclass body-collecting-mixin ()
+  ((body :accessor get-body :initarg :body
+         :documentation "Body of the request as an octet vector.
 
-  "TODO: sort docs below"
-  (compile-payload-from-stream dref:macro)
-  (write-binary-payload function)
-  (make-transport-output-stream function)
-  (multi-part-data-stream class)
-  (http-stream-to-string function)
-  (@accepting-data section))
-
-(defmethod initialize-instance :after ((stream constant-output-stream) &key &allow-other-keys)
-  (setf (get-output-buffer stream)
-        (make-array 1024 :element-type '(unsigned-byte 8)
-                         :fill-pointer 0 :adjustable t)))
-
-(defmethod trivial-gray-streams:stream-write-byte ((stream constant-output-stream) byte)
-  (with-slots (output-buffer) stream
-    (vector-push-extend byte output-buffer)))
-
-(defmacro compile-payload-from-stream ((stream-name charset gzip) &body body)
-  "Run BODY with STREAM-NAME bound to a stream named STREAM-NAME. Return octets
-that represent text written to that stream given specified CHARSET, possibly
-compressed.
-
-```cl-transcript
-(http2/core:compile-payload-from-stream (foo :utf8 nil) (princ \"Hello😃\" foo))
-=> #(72 101 108 108 111 240 159 152 131)
-```
-"
-  `(let* ((transport (make-instance 'constant-output-stream))
-          (base transport))
-     (when ,gzip
-       (setf transport (gzip-stream:make-gzip-output-stream transport)))
-     (awhen ,charset
-       (setf transport
-             (flexi-streams:make-flexi-stream
-              transport
-              :external-format ,charset)))
-     (with-open-stream (,stream-name transport)
-       ,@body
-       (get-output-buffer base))))
-
-(defun make-transport-output-stream (http2-stream charset gzip)
-  "An OUTPUT-STREAM built atop HTTP2-STREAM with possible translating CHARSET to
-octets and compression (if GZIP set)."
-  (let* ((transport (make-instance 'http2/stream-overlay::payload-output-stream :base-http2-stream http2-stream)))
-    (when gzip
-      (setf transport (gzip-stream:make-gzip-output-stream transport)))
-    (when charset
-      (setf transport
-            (flexi-streams:make-flexi-stream
-             transport
-             :external-format charset)))
-    transport))
-
-#+maybe-not-needed
-(defun write-data-list-frame (stream data &rest keys &key padded end-stream)
-  "```
-  +---------------+-----------------------------------------------+
-  |                            Data (*)                         ...
-  +---------------------------------------------------------------+
-```
-
-  DATA frames (type=0x0) convey arbitrary, variable-length sequences of
-  octets associated with a stream.  One or more DATA frames are used,
-  for instance, to carry HTTP request or response payloads."
-  (declare (ignore padded end-stream))
-  (let ((length
-          (if (consp data)
-              (reduce #'+ data :key #'length)
-              (length data))))
-    (write-frame stream length 0 keys
-                 (lambda (buffer start data)
-                   (account-write-window-contribution (get-connection stream)
-                                                      stream length)
-                   (if (consp data)
-                       (dolist (chunk data)
-                         (replace buffer chunk :start1 start)
-                         (incf start (length chunk)))
-                       (replace buffer data :start1 start)))
-                 data)))
+May be empty if some higher priority mixin (e.g., UTF8-PARSER-MIXIN) processed
+the data."))
+  (:default-initargs :body nil)
+  (:documentation
+   "Collects all data payloads parts to one octet array (unless diverted)."))
 
 (defsection @tracing-windows (:title "Debugging window events")
   "You can run TRACE-PEER-WINDOW or TRACE-WINDOW to trace window change events. On
