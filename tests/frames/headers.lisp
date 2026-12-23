@@ -102,3 +102,17 @@ SPLITS sets where the data are split.
   "Header name from indexed without value gives an error. "
   (signals http2/core::decompression-failed
     (http2/tests/support:with-dummy-stream (dummy) (http2/core::read-and-add-headers #(129) dummy 0 1 0 0))))
+
+(deftest literal-pseudo-headers ()
+  "Pseudo-headers sent with literal names (\":method\") set the request fields."
+  (let* ((stream (make-instance 'http2/core::server-stream
+                                :connection (make-instance 'http2/tests/support:dummy-connection)
+                                :stream-id 1))
+         (block (http2/hpack::compile-headers
+                 '((":method" "POST") (":scheme" "https")
+                   (":path" "/x") (":authority" "localhost"))
+                 nil)))
+    (setf block (coerce block '(simple-array (unsigned-byte 8) (*))))
+    (http2/core::read-and-add-headers block stream 0 (length block) 4 0)
+    (is (equal "POST" (http2/core::get-method stream)))
+    (is (equal "/x" (http2/core::get-path stream)))))
