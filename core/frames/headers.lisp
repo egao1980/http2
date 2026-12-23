@@ -270,7 +270,8 @@ At the beginning, invoke APPLY-STREAM-PRIORITY if priority was present."
                        (replace buffer headers :start1 start)))
                  headers priority)))
 
-(defparameter *known-pseudoheaders* '(":status" ":path"))
+(defparameter *known-pseudoheaders* '(":status" ":path" ":method" ":authority" ":scheme"
+                                     ":protocol"))
 
 (defun read-and-add-headers (data http-stream start end flags header-flags)
   "Read http headers from payload in DATA, starting at START.
@@ -296,13 +297,12 @@ continuation flags, if any, so must be separate."
                                    ;; Generally unacceptable chars and too long
                                    ;; strings are handled by hpack code, but chars on wrong position needs to be checked here.
                                    ;; Process all headers before reporting
+                                   (when (and (stringp name) (eql (aref name 0) #\:)
+                                              (member name *known-pseudoheaders* :test 'string-equal))
+                                     (setf name (intern (string-upcase (subseq name 1)) 'keyword)))
                                    (flet ((err (class &rest args) (setf error-code
                                                                         (apply #'make-instance class :name name :value value args))))
                                      (cond
-                                       ((and (stringp name) (eql (aref name 0) #\:)
-                                             (stringp value)
-                                             (member name *known-pseudoheaders* :test 'string-equal))
-                                        (add-header connection http-stream (intern (subseq name 1) 'keyword) value))
                                        ((and (stringp name) (position #\: name))
                                         (err 'colon-in-field-name))
                                        ((typep name 'invalid-string)
