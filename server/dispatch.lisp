@@ -499,7 +499,8 @@ Some predefined combinations are below."
   (single-client-dispatcher class)
   (tls-dispatcher-mixin class)
   (detached-server-mixin class)
-  (routing-mixin class))
+  (routing-mixin class)
+  (vanilla-server-connection class))
 
 "-  use polling interface that uses openssl directly,
 - TLS-THREADED-DISPATCHER and DETACHED-TLS-THREADED-DISPATCHER use thread per connection and use CL+SSL,
