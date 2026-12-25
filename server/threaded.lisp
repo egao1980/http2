@@ -186,7 +186,11 @@ certificate checks (mutual TLS)."
 (defmethod http2/server::start-server-on-socket ((server tls-threaded-dispatcher) socket)
   (cl+ssl:ensure-initialized)
   (cl+ssl:with-global-context ((make-cl+ssl-h2-context server) :auto-free-p t)
-    (call-next-method)))
+    ;; Connection threads use this context: end them before it is freed.  A
+    ;; thread started just before STOP otherwise calls SSL_new on a freed
+    ;; SSL_CTX (memory fault).
+    (unwind-protect (call-next-method)
+      (stop-connection-threads server))))
 
 (define-condition not-http2-stream (serious-condition)
   ((tls-stream :accessor get-tls-stream :initarg :tls-stream)
