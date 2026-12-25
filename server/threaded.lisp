@@ -33,12 +33,22 @@ PEM file of the CAs a client certificate must chain to; needed with CLIENT-VERIF
 (defclass detached-single-client-dispatcher (detached-server-mixin single-client-dispatcher)
   ())
 
+(defun retain-ssl-context (context)
+  "Take a reference to the SSL_CTX CONTEXT, when it is one, for a connection
+thread, and return it. The listener frees its own reference when it stops; a
+thread started just before that still has a live context, so SSL_new does not
+run on a freed one."
+  (when (and (cffi:pointerp context) (not (cffi:null-pointer-p context)))
+    (cffi:foreign-funcall "SSL_CTX_up_ref" :pointer context :int)
+    context))
+
 (defmethod do-new-connection (listening-socket (dispatcher threaded-dispatcher))
-  (let ((socket (usocket:socket-accept listening-socket
-                                       :element-type '(unsigned-byte 8)))
-        (context cl+ssl::*ssl-global-context*)
-        (log-stream *log-stream*)
-        (connection (make-connection-object dispatcher)))
+  (let* ((socket (usocket:socket-accept listening-socket
+                                        :element-type '(unsigned-byte 8)))
+         (context cl+ssl::*ssl-global-context*)
+         (retained (retain-ssl-context context))
+         (log-stream *log-stream*)
+         (connection (make-connection-object dispatcher)))
     (track-connection dispatcher connection)
     ;; The lock is held until the worker is registered, so a thread that ends
     ;; at once cannot try to unregister itself first.
@@ -48,20 +58,22 @@ PEM file of the CAs a client certificate must chain to; needed with CLIENT-VERIF
         (bt:make-thread
          (lambda ()
            (let ((*log-stream* log-stream))
-             (cl+ssl:with-global-context (context)
-               (unwind-protect
-                    (with-standard-handlers ()
-                      (restart-case
-                          (with-open-stream (stream (server-socket-stream socket dispatcher))
-                            (http2/server::process-server-stream stream
-                                                                 :connection connection))
-                        (kill-client-connection () nil)))
-                 (setf (aref (get-connections dispatcher) (position connection (get-connections dispatcher)))
-                       nil)             ; FIXME:
-                 (bt:with-lock-held ((get-workers-lock dispatcher))
-                   (setf (get-workers dispatcher)
-                         (remove (bt:current-thread) (get-workers dispatcher)
-                                 :key #'car)))))))
+             (unwind-protect
+                  (cl+ssl:with-global-context (context)
+                    (unwind-protect
+                         (with-standard-handlers ()
+                           (restart-case
+                               (with-open-stream (stream (server-socket-stream socket dispatcher))
+                                 (http2/server::process-server-stream stream
+                                                                      :connection connection))
+                             (kill-client-connection () nil)))
+                      (setf (aref (get-connections dispatcher) (position connection (get-connections dispatcher)))
+                            nil)        ; FIXME:
+                      (bt:with-lock-held ((get-workers-lock dispatcher))
+                        (setf (get-workers dispatcher)
+                              (remove (bt:current-thread) (get-workers dispatcher)
+                                      :key #'car)))))
+               (when retained (cl+ssl:ssl-ctx-free retained)))))
          ;; TODO: peer IP and port to name?
          :name "HTTP2 server thread for connection")
         socket)
@@ -186,11 +198,7 @@ certificate checks (mutual TLS)."
 (defmethod http2/server::start-server-on-socket ((server tls-threaded-dispatcher) socket)
   (cl+ssl:ensure-initialized)
   (cl+ssl:with-global-context ((make-cl+ssl-h2-context server) :auto-free-p t)
-    ;; Connection threads use this context: end them before it is freed.  A
-    ;; thread started just before STOP otherwise calls SSL_new on a freed
-    ;; SSL_CTX (memory fault).
-    (unwind-protect (call-next-method)
-      (stop-connection-threads server))))
+    (call-next-method)))
 
 (define-condition not-http2-stream (serious-condition)
   ((tls-stream :accessor get-tls-stream :initarg :tls-stream)
