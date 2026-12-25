@@ -450,16 +450,16 @@ thread blocked in accept returns to Lisp."
           (usocket:socket-error () nil))))))
 
 (defmethod stop-server ((dispatcher detached-server-mixin))
-  ;; TODO: does it work for non-sbcl lisps? As in "implementation-defined" note
-  ;; in the doc of destroy-thread.
-  ;;
-  ;; Where a blocking foreign call defers the interrupt until it returns
-  ;; (SBCL on Windows), the listener stays in accept: one connection wakes it
-  ;; so it ends. Then wait for it, so STOP returns with the listener gone.
+  ;; No DESTROY-THREAD first: an interrupt that lands inside an OpenSSL call
+  ;; (SSL_CTX_new while the listener starts) unwinds with OpenSSL's lock held,
+  ;; and every later TLS server hangs (http-server-protocol#93). Set the
+  ;; flag and wake the accept instead; the listener ends after it.
   (let ((thread (get-thread dispatcher)))
-    (bordeaux-threads:destroy-thread thread)
-    (unless (wait-for-thread-end thread 0.2)
-      (wake-listener dispatcher)
+    (setf (get-shut-down dispatcher) t)
+    (wake-listener dispatcher)
+    (unless (wait-for-thread-end thread 5)
+      ;; A listener that does not return to its loop: last resort.
+      (bordeaux-threads:destroy-thread thread)
       (wait-for-thread-end thread 5))))
 
 

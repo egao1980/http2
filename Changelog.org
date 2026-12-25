@@ -12,10 +12,12 @@
 - HTTP/3 support
 - Show in documentation how to reuse connection returned from FETCH-RESOURCE
 - Many other documentation cleanups
-** Use shut-down flag in the threaded dispatcher as well
-- Promote interrupt-based method to all detached dispatchers,
-- Actually handle stopping in threaded dispatcher thread,
-- Possibly stop the clients of threaded dispatcher
+* Changes in 2.2.4
+- STOP of a detached (threaded) server sets the shut-down flag and wakes the
+  listener's accept; the listener ends after it. No DESTROY-THREAD first: an
+  interrupt inside an OpenSSL call (SSL_CTX_new at start-up) left a lock held
+  and every later TLS server hung (http-server-protocol#93). DESTROY-THREAD
+  stays as a last resort after 5 s.
 
 * Changes in 2.2.3
 - Each TLS connection thread holds its own reference to the SSL_CTX

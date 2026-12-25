@@ -57,10 +57,16 @@ thread blocked in accept."))
     (apply #'make-instance (get-connection-class dispatcher)
            (get-connection-args dispatcher)))
 
+(defun shutting-down-p (dispatcher)
+  "True once STOP-SERVER asked the listener of a detached DISPATCHER to end."
+  (and (typep dispatcher 'detached-server-mixin)
+       (get-shut-down dispatcher)))
+
 (defgeneric start-server-on-socket (dispatcher socket)
   (:method (dispatcher listening-socket)
     (usocket:with-server-socket (socket listening-socket)
-      (loop (do-new-connection listening-socket dispatcher))))
+      (loop until (shutting-down-p dispatcher)
+            do (do-new-connection listening-socket dispatcher))))
   (:method ((dispatcher detached-server-mixin) socket)
     (with-slots (thread name) dispatcher
       (setf (get-url dispatcher) (url-from-socket socket *vanilla-host* (get-tls dispatcher))
