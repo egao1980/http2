@@ -85,7 +85,7 @@
 
 
 (defsystem "http2"
-  :version "2.2.4"
+  :version "2.2.5"
   :depends-on ("http2/client" "http2/server")
   :components ((:file "overview"))
   :description "HTTP/2 library, including a sample client and server.
@@ -106,8 +106,12 @@ Run these patterns against servers."
   :pathname "tests"
   ;; RUN-PACKAGE-TESTS returns NIL when a test failed; signal so test-op (and CI) fails.
   :perform (test-op (o s)
-                    (unless (symbol-call :fiasco '#:run-package-tests :package '#:http2/tests)
-                      (error "http2 tests failed")))
+                    (flet ((run-suite ()
+                             (unless (symbol-call :fiasco '#:run-package-tests :package '#:http2/tests)
+                               (error "http2 tests failed"))))
+                      ;; Bound the suite on CI's SBCL runners if a socket test stalls.
+                      #+sbcl (sb-ext:with-timeout 600 (run-suite))
+                      #-sbcl (run-suite)))
   :components ((:file "support")
                (:file "tests")
                (:file "tcpip")

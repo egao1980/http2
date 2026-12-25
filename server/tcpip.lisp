@@ -93,14 +93,17 @@ Otherwise signal an error."
     "See close(2). The Lisp name is changed so that not to cause a conflict." (fd :int))
 (defcfun ("read" read-2) :int (fd :int) (buf :pointer) (size :int))
 (defcfun ("write" write-2) :int (fd :int) (buf :pointer) (size :int))
-(defcfun "fcntl" :int "See man fcntl(2). Used to set the connection non-blocking."
-  (fd :int) (cmd :int) (value :int))
+(defun fcntl (fd cmd value)
+  "Call fcntl(2) with an integer argument, e.g. for F_SETFL."
+  ;; On Apple arm64 variadic arguments go on the stack.
+  (foreign-funcall-varargs "fcntl" (:int fd :int cmd) :int value :int))
 (defcfun "accept" :int (fd :int) (addr :pointer) (addrlen :pointer))
 (defcfun "bind" :int (fd :int) (addr :pointer) (addrlen :int))
 (defcfun "setsockopt" :int "See man setsockopt(2). Optionally used to switch Nagle algorithm."
   (fd :int) (level :int) (optname :int) (optval :pointer) (optlen :int))
-(defcfun "ioctl" :int "Use to set nonblock on OSX"
-  (fd :int) (code :uint) (flag :pointer) (fsize :int))
+(defun ioctl (fd code flag)
+  "Call ioctl(2) with a pointer argument for FIONBIO on macOS."
+  (foreign-funcall-varargs "ioctl" (:int fd :unsigned-long code) :pointer flag :int))
 
 (defcfun "getpeername" :int (socket :int) (address :pointer) (len :pointer))
 (defcfun "inet_ntoa" :string (in :pointer))
@@ -218,26 +221,19 @@ a pending write."
   socket)
 
 (defun set-nonblock (socket)
-  "Set socket as nonblocking. This is done usually by O_NONBLOCK on fcntl, however,
-this failed silently on OSX.
-
-So this uses ioctl and fionbio."
-
-#-darwin
-  (checked-syscall #'zerop #'fcntl socket f-setfl
-                   (logior o-nonblock (checked-syscall #'plusp #'fcntl socket f-getfl 0)))
-#-darwin
-  (unless (plusp (logand o-nonblock (checked-syscall #'plusp #'fcntl socket f-getfl 0)))
-    (handler-bind ()
-      ;; FIXME: if this fails, we do not close the socket
-      (warn "O_NONBLOCK on the socket ~a did not stick" socket)))
+  "Set SOCKET to non-blocking mode."
+  #-darwin
+  (let ((flags (checked-syscall (complement #'minusp) #'fcntl socket f-getfl 0)))
+    (checked-syscall #'zerop #'fcntl socket f-setfl (logior o-nonblock flags)))
   #+darwin
-  (;with-foreign-object (flag :int) ; this gave regularily (but not always) EFAULT
-   let ((flag (foreign-alloc :int :initial-contents #(1))))
-    (unwind-protect
-         (checked-syscall 'zerop 'ioctl socket fionbio flag (foreign-type-size :int))
-      (foreign-free flag))
-    socket))
+  (with-foreign-object (flag :int)
+    (setf (mem-ref flag :int) 1)
+    (checked-syscall #'zerop #'ioctl socket fionbio flag))
+  (unless (logtest o-nonblock
+                   (checked-syscall (complement #'minusp) #'fcntl socket f-getfl 0))
+    (error "O_NONBLOCK did not take effect on socket ~A" socket))
+  #+darwin socket
+  #-darwin nil)
 
 (define-condition tcpdelay-setup-failed (communication-error)
   ())
