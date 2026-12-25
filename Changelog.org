@@ -17,6 +17,11 @@
 - Actually handle stopping in threaded dispatcher thread,
 - Possibly stop the clients of threaded dispatcher
 
+* Changes in 2.2.2
+- A TLS threaded server ends its connection threads before it frees the TLS
+  context. A connection accepted just before STOP no longer calls SSL_new on a
+  freed context (memory fault).
+
 * Changes in 2.2.1
 - Export GET-SETTINGS, VANILLA-SERVER-CONNECTION and the common error codes
   (+NO-ERROR+, +PROTOCOL-ERROR+, +INTERNAL-ERROR+, +REFUSED-STREAM+, +CANCEL+)
