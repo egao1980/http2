@@ -68,11 +68,18 @@ inform peer. Again, the subclasses may change with time.
 ![Stream errors](./stream-errors.svg)"
   (http-stream-error condition)
   (http-stream-error-received condition)
+  (get-code (reader http-stream-error))
   (http-stream-error function)
   (go-away condition)
   (go-away-no-error condition)
   (do-goaway generic-function)
-  (h2-not-supported-by-server condition))
+  (h2-not-supported-by-server condition)
+  "Error codes for RST_STREAM and GOAWAY frames (RFC 9113 7)."
+  (+no-error+ constant)
+  (+protocol-error+ constant)
+  (+internal-error+ constant)
+  (+refused-stream+ constant)
+  (+cancel+ constant))
 
 (define-condition http2-condition ()
   ()

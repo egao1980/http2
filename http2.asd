@@ -72,6 +72,7 @@
                (:file "scheduler")))
 
 (defsystem "http2/server/threaded"
+  :version "2.2.1"
   :description "An example of http/2 server"
   :author "Tomáš Zellerin <tomas@zellerin.cz>"
   :license  "MIT"
@@ -84,7 +85,7 @@
 
 
 (defsystem "http2"
-  :version "2.2.0"
+  :version "2.2.1"
   :depends-on ("http2/client" "http2/server")
   :components ((:file "overview"))
   :description "HTTP/2 library, including a sample client and server.

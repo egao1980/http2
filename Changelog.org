@@ -17,6 +17,12 @@
 - Actually handle stopping in threaded dispatcher thread,
 - Possibly stop the clients of threaded dispatcher
 
+* Changes in 2.2.1
+- Export GET-SETTINGS, VANILLA-SERVER-CONNECTION and the common error codes
+  (+NO-ERROR+, +PROTOCOL-ERROR+, +INTERNAL-ERROR+, +REFUSED-STREAM+, +CANCEL+)
+  and the stream error reader GET-CODE, so servers built on them need no
+  internal symbols.
+
 * Changes in 2.2.0
 - HPACK is encoding-protocol's HPACK-BACKEND (system encoding-protocol/hpack,
   0.7.0). COMPILE-HEADERS, DO-DECODED-HEADERS, HPACK-CONTEXT and

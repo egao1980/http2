@@ -38,6 +38,7 @@ from (Common Lisp) binary STREAM as one example. See @DATA-RECEIVED."
   (client-http2-connection class)
   (get-max-concurrent-streams generic-function)
   (get-peer-max-concurrent-streams generic-function)
+  (get-settings generic-function)
   (@data section))
 
 (defclass http2-connection (frame-context stream-collection flow-control-mixin hpack-endpoint)
