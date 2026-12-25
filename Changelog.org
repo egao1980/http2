@@ -17,6 +17,13 @@
 - Actually handle stopping in threaded dispatcher thread,
 - Possibly stop the clients of threaded dispatcher
 
+* Changes in 2.2.3
+- Each TLS connection thread holds its own reference to the SSL_CTX
+  (SSL_CTX_up_ref, freed when the thread ends). STOP interrupts the listener,
+  which could free the context before a just-started thread called SSL_new
+  (memory fault). The 2.2.2 wait in the listener is gone: it did not cover a
+  thread started as the interrupt landed, and it slowed STOP.
+
 * Changes in 2.2.2
 - A TLS threaded server ends its connection threads before it frees the TLS
   context. A connection accepted just before STOP no longer calls SSL_new on a
