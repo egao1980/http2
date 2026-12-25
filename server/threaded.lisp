@@ -43,41 +43,41 @@ run on a freed one."
     context))
 
 (defmethod do-new-connection (listening-socket (dispatcher threaded-dispatcher))
-  (let* ((socket (usocket:socket-accept listening-socket
-                                        :element-type '(unsigned-byte 8)))
-         (context cl+ssl::*ssl-global-context*)
-         (retained (retain-ssl-context context))
-         (log-stream *log-stream*)
-         (connection (make-connection-object dispatcher)))
-    (track-connection dispatcher connection)
-    ;; The lock is held until the worker is registered, so a thread that ends
-    ;; at once cannot try to unregister itself first.
-    (bt:with-lock-held ((get-workers-lock dispatcher))
-      (push
-       (cons
-        (bt:make-thread
-         (lambda ()
-           (let ((*log-stream* log-stream))
-             (unwind-protect
-                  (cl+ssl:with-global-context (context)
-                    (unwind-protect
-                         (with-standard-handlers ()
-                           (restart-case
-                               (with-open-stream (stream (server-socket-stream socket dispatcher))
-                                 (http2/server::process-server-stream stream
-                                                                      :connection connection))
-                             (kill-client-connection () nil)))
-                      (setf (aref (get-connections dispatcher) (position connection (get-connections dispatcher)))
-                            nil)        ; FIXME:
-                      (bt:with-lock-held ((get-workers-lock dispatcher))
-                        (setf (get-workers dispatcher)
-                              (remove (bt:current-thread) (get-workers dispatcher)
-                                      :key #'car)))))
-               (when retained (cl+ssl:ssl-ctx-free retained)))))
-         ;; TODO: peer IP and port to name?
-         :name "HTTP2 server thread for connection")
-        socket)
-       (get-workers dispatcher)))))
+  (let ((socket (usocket:socket-accept listening-socket :element-type '(unsigned-byte 8))))
+    (if (http2/server::shutting-down-p dispatcher) (usocket:socket-close socket)
+        (let* ((context cl+ssl::*ssl-global-context*)
+               (retained (retain-ssl-context context))
+               (log-stream *log-stream*)
+               (connection (make-connection-object dispatcher)))
+          (track-connection dispatcher connection)
+          ;; The lock is held until the worker is registered, so a thread that ends
+          ;; at once cannot try to unregister itself first.
+          (bt:with-lock-held ((get-workers-lock dispatcher))
+            (push
+             (cons
+              (bt:make-thread
+               (lambda ()
+                 (let ((*log-stream* log-stream))
+                   (unwind-protect
+                        (cl+ssl:with-global-context (context)
+                          (unwind-protect
+                               (with-standard-handlers ()
+                                 (restart-case
+                                     (with-open-stream (stream (server-socket-stream socket dispatcher))
+                                       (http2/server::process-server-stream stream
+                                                                            :connection connection))
+                                   (kill-client-connection () nil)))
+                            (setf (aref (get-connections dispatcher) (position connection (get-connections dispatcher)))
+                                  nil)        ; FIXME:
+                            (bt:with-lock-held ((get-workers-lock dispatcher))
+                              (setf (get-workers dispatcher)
+                                    (remove (bt:current-thread) (get-workers dispatcher)
+                                            :key #'car)))))
+                     (when retained (cl+ssl:ssl-ctx-free retained)))))
+               ;; TODO: peer IP and port to name?
+               :name "HTTP2 server thread for connection")
+              socket)
+             (get-workers dispatcher)))))))
 
 (defun stop-connection-threads (dispatcher &key (timeout 5))
   "Shut down the socket of each running connection thread of DISPATCHER, then

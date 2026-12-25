@@ -67,6 +67,36 @@ where the interrupt of DESTROY-THREAD waits for accept (SBCL on Windows)."
            (is accepted))
       (usocket:socket-close listener))))
 
+(defclass exit-recording-dispatcher (http2/server::detached-threaded-dispatcher)
+  ((entered :accessor entered-p :initform nil)
+   (exit :accessor exit-of :initform nil))
+  (:documentation "Its listener spends 0.3 s in DO-NEW-CONNECTION before the
+accept (as in SSL_CTX_new) and records how it left: :RETURNED, or :UNWOUND
+(an interrupt unwound it)."))
+
+(defmethod do-new-connection :around (socket (dispatcher exit-recording-dispatcher))
+  (let ((normal nil))
+    (unwind-protect
+         (progn (setf (entered-p dispatcher) t)
+           (sleep 0.3)
+           (multiple-value-prog1 (call-next-method) (setf normal t)))
+      (setf (exit-of dispatcher) (if normal :returned :unwound)))))
+
+(deftest stop-ends-the-listener-without-an-interrupt ()
+  "STOP asks the listener to end (flag + wake) instead of DESTROY-THREAD: an
+interrupt that lands in an OpenSSL call (SSL_CTX_new at start-up) left a lock
+held and the next TLS server hung (http-server-protocol#93)."
+  (let ((dispatcher (make-instance 'exit-recording-dispatcher)))
+    (create-server 0 dispatcher :host "127.0.0.1")
+    (unwind-protect
+         (progn
+           (progn (wait-until (lambda () (entered-p dispatcher)))
+             (stop dispatcher))
+           (is (not (bt:thread-alive-p (http2/server::get-thread dispatcher))))
+           (is (eq :returned (exit-of dispatcher))))
+      (when (bt:thread-alive-p (http2/server::get-thread dispatcher))
+        (bt:destroy-thread (http2/server::get-thread dispatcher))))))
+
 (deftest server-threads-keep-log-stream ()
   "A detached server logs to the *LOG-STREAM* bound where it starts: the
 listener's \"starting\" line, with the server's name on the same line, and the
