@@ -22,6 +22,33 @@
         do (sleep 0.01))
   (funcall predicate))
 
+(deftest late-data-on-a-reset-stream ()
+  "DATA on a stream we reset is dropped and its octets go back to the connection
+window; on another closed stream it stays a connection error (RFC 9113 5.1)."
+  (dolist (reason '(:reset completed))
+    (http2/tests/support:with-dummy-stream (stream :state 'open)
+      (let* ((connection (http2/core:get-connection stream))
+             (window (http2/core::get-window-size connection))
+             (data (make-array 12 :element-type '(unsigned-byte 8)
+                               ;; length 3, DATA, END_STREAM, stream 42
+                                  :initial-contents '(0 0 3 0 1 0 0 0 42 1 2 3))))
+        (setf (http2/core::get-last-id-seen connection) 42)
+        (http2/core:close-http2-stream stream reason)
+        (if (eq reason :reset)
+            (progn
+              (http2/core::process-frames connection data)
+              (is (= window (http2/core::get-window-size connection))))
+            (signals http2/core::closed-stream
+                     (http2/core::process-frames connection data)))))))
+
+(deftest request-target-has-the-query ()
+  (loop for (url target) in '(("https://h/a?x=1&y=%20" "/a?x=1&y=%20")
+                              ("https://h/a" "/a")
+                              ("https://h" "/")
+                              ("https://h/?q" "/?q"))
+        do (is (equal target
+                      (http2/client::request-target (puri:parse-uri url))))))
+
 (deftest stop-ends-connection-threads ()
   "STOP of a threaded server ends its listener thread and the threads of the
 connections it accepted, and returns once they are gone. They used to outlive

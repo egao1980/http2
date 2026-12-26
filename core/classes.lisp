@@ -331,6 +331,8 @@ This stream removal should be done with lock on the appropriate stream when in
 multiple threads.")
   (:method ((stream http2-stream-minimal) reason)
     (with-slots (connection) stream
+      (when (eq reason :reset) ; ours: the peer may not know yet
+        (note-reset-stream connection (get-stream-id stream)))
       (with-slots (streams) connection
         (setf streams (remove stream streams :test 'eq)
               (get-state stream) 'closed)))))

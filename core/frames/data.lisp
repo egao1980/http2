@@ -430,21 +430,31 @@ action depends on the class of the receiving HTTP/2 stream.")
 
 (defun parse-data-frame (active-stream flags)
   "Return parser for a generic data frame (possibly with a padding). That is a
-function of type PARSER-FN."
+function of type PARSER-FN.
+
+ACTIVE-STREAM is :CLOSED for a stream that we reset: the data is dropped, and its
+octets go back to the peer's connection window."
   (declare (ignorable active-stream flags))
   (values
-   (lambda (connection data &optional (start 0) (length (length data)))
-     "Read octet vectors from the stream and call APPLY-DATA-FRAME on them.
+   (if (eq active-stream :closed)
+       (lambda (connection data &optional (start 0) (length (length data)))
+         (let ((octets (- length start)))
+           (when (plusp octets)
+             (decf (get-window-size connection) octets)
+             (write-window-update-frame connection octets)))
+         (values #'parse-frame-header 9))
+       (lambda (connection data &optional (start 0) (length (length data)))
+         "Read octet vectors from the stream and call APPLY-DATA-FRAME on them.
 
 Reduce tracked incoming window.
 
 Run PEER-ENDS-HTTP-STREAM callback on the stream if appropriate."
-     (with-padding-marks (connection flags start end)
-       (account-read-window-contribution connection active-stream
-                                         (- end start))
-       (apply-data-frame active-stream data start end)
-       (maybe-end-stream flags active-stream)
-       (values #'parse-frame-header 9)))))
+         (with-padding-marks (connection flags start end)
+           (account-read-window-contribution connection active-stream
+                                             (- end start))
+           (apply-data-frame active-stream data start end)
+           (maybe-end-stream flags active-stream)
+           (values #'parse-frame-header 9))))))
 
 
 

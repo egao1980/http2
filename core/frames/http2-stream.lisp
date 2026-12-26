@@ -41,7 +41,11 @@ idle streams.")
    (last-id-seen             :accessor get-last-id-seen             :initarg :last-id-seen
                              :type stream-id)
    (stream-class             :accessor get-stream-class             :initarg :stream-class
-                             :documentation "Class for new streams"))
+                             :documentation "Class for new streams")
+   (reset-ids                :accessor get-reset-ids                :initform nil
+                             :documentation
+                             "Ids of the streams we reset last, newest first. DATA the peer sent before it
+saw the reset is dropped (RFC 9113 5.1)."))
   (:default-initargs :id-to-use 1
                      :last-id-seen 0
                      :streams nil
@@ -160,6 +164,20 @@ passed to the make-instance"
       (open (setf state 'half-closed/local))
       (half-closed/remote (close-http2-stream http-stream 'completed)))))
 
+(defparameter *max-reset-ids* 100
+  "Streams we reset that a connection remembers.")
+
+(defun note-reset-stream (connection id)
+  "Remember that we reset stream ID of CONNECTION."
+  (let ((ids (cons id (get-reset-ids connection))))
+    (setf (get-reset-ids connection)
+          (if (> (length ids) *max-reset-ids*) (subseq ids 0 *max-reset-ids*) ids))))
+
+(defun late-data-p (connection id frame-type)
+  "True for a DATA frame on a stream that we reset a short time ago."
+  (and (eq (frame-type-name frame-type) :data-frame)
+       (member id (get-reset-ids connection))))
+
 (defun find-http-stream-by-id (connection id frame-type)
   "Find HTTP stream in the connection.
 
@@ -190,9 +208,10 @@ Also do some checks on the stream id based on the frame type."
                            :allowed '(not idle)
                            :stream-id id))
         ((frame-type-old-stream-ok frame-type)
-         (check-stream-state-ok connection
-                                (find-just-stream-by-id streams id)
-                                frame-type))
+         (let ((stream (find-just-stream-by-id streams id)))
+           (if (and (eq stream :closed) (late-data-p connection id frame-type))
+               stream
+               (check-stream-state-ok connection stream frame-type))))
         (t
          (connection-error 'frame-type-needs-connection connection
                            :frame-type frame-type))))))

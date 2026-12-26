@@ -12,6 +12,13 @@
 - HTTP/3 support
 - Show in documentation how to reuse connection returned from FETCH-RESOURCE
 - Many other documentation cleanups
+* Changes in 2.2.6
+- DATA that arrives on a stream we reset a short time ago is dropped, and its
+  octets go back to the connection window (RFC 9113 5.1). It was a connection
+  error, so a server could not close a stream it refused.
+- The client sends the query of the URL in :PATH, not only the path.
+- Export DETACHED-THREADED-DISPATCHER (threaded server without TLS).
+
 * Changes in 2.2.4
 - STOP of a detached (threaded) server sets the shut-down flag and wakes the
   listener's accept; the listener ends after it. No DESTROY-THREAD first: an
