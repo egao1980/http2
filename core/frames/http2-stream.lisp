@@ -217,8 +217,11 @@ Also do some checks on the stream id based on the frame type."
                            :frame-type frame-type))))))
 
 (defun maybe-end-stream (flags stream)
-  "Close the STREAM if FLAGS indicates so. It changes state to either of"
-  (when (get-flag flags :end-stream)
+  "Close the STREAM if FLAGS indicates so. It changes state to either of
+CLOSED or HALF-CLOSED/REMOTE. A stream that its APPLY-DATA-FRAME already closed
+(a refused request) stays closed."
+  (when (and (get-flag flags :end-stream)
+             (not (eq (get-state stream) 'closed)))
     ;; 20240822 TODO: give specific error instead of ecase
     (ecase (get-state stream)
       (half-closed/local (close-http2-stream stream 'completed))

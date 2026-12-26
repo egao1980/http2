@@ -41,6 +41,24 @@ window; on another closed stream it stays a connection error (RFC 9113 5.1)."
             (signals http2/core::closed-stream
                      (http2/core::process-frames connection data)))))))
 
+(defclass refusing-stream (http2/tests/support:dummy-stream) ()
+  (:documentation "A stream closed by us on its first DATA frame."))
+
+(defmethod http2/core:apply-data-frame ((stream refusing-stream) data start end)
+  (declare (ignore data start end))
+  (http2/core:close-http2-stream stream :reset))
+
+(deftest stream-closed-by-its-last-data-frame ()
+  (let* ((stream (make-instance 'refusing-stream :state 'open))
+         (connection (http2/core:get-connection stream)))
+    (setf (http2/core:get-streams connection) (list stream)
+          (http2/core::get-last-id-seen connection) 42)
+    (http2/core::process-frames
+     connection (make-array 10 :element-type '(unsigned-byte 8)
+                            ;; length 1, DATA, END_STREAM, stream 42
+                               :initial-contents '(0 0 1 0 1 0 0 0 42 1)))
+    (is (null (http2/core:get-streams connection)))))
+
 (deftest request-target-has-the-query ()
   (loop for (url target) in '(("https://h/a?x=1&y=%20" "/a?x=1&y=%20")
                               ("https://h/a" "/a")
