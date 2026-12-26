@@ -153,6 +153,10 @@ for FETCH-RESOURCE must be defined to actually send the content in data frames."
   `(("content-type" . ,(get-content-type request))
     ,@(call-next-method)))
 
+(defun request-target (uri)
+  "The :PATH of URI, a PURI:URI: path and query (RFC 9113 8.3.1)."
+  (format nil "~a~@[?~a~]" (or (puri:uri-path uri) "/") (puri:uri-query uri)))
+
 (defgeneric fetch-resource (medium url pars)
   (:documentation "Retrieve URL over some medium - HTTP/2 connection, network socket, .....
 
@@ -240,7 +244,7 @@ Return the new stream."
     (send-headers (create-new-local-stream connection nil)
                   (request-headers
                    (get-method request)
-                   (puri:uri-path (get-uri request))
+                   (request-target (get-uri request))
                    (puri:uri-host (get-uri request))
                    :additional-headers
                    (append (get-headers request)

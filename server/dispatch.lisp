@@ -485,6 +485,7 @@ Some predefined combinations are below."
   (poll-dispatcher class)
   (detached-poll-dispatcher class)
   (detached-tls-threaded-dispatcher class)
+  (detached-threaded-dispatcher class)
   (tls-threaded-dispatcher class)
   (tls-single-client-dispatcher class)
   (detached-tls-single-client-dispatcher class)
