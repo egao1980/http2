@@ -12,6 +12,11 @@
 - HTTP/3 support
 - Show in documentation how to reuse connection returned from FETCH-RESOURCE
 - Many other documentation cleanups
+* Changes in 2.2.7
+- A stream that is closed while its last DATA frame is processed stays closed
+  (MAYBE-END-STREAM failed on it).
+- Export KILL-CLIENT-CONNECTION, the restart that drops one client connection.
+
 * Changes in 2.2.6
 - DATA that arrives on a stream we reset a short time ago is dropped, and its
   octets go back to the connection window (RFC 9113 5.1). It was a connection
