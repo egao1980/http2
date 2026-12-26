@@ -333,7 +333,8 @@ signalled."
     ()
   (detached-tls-single-client-dispatcher class)
   (detached-single-client-dispatcher class)
-  (detached-tls-threaded-dispatcher class))
+  (detached-tls-threaded-dispatcher class)
+  (kill-client-connection restart))
 
 (defclass tls-single-client-dispatcher (tls-dispatcher-mixin single-client-dispatcher)
   ())
