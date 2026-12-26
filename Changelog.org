@@ -12,6 +12,10 @@
 - HTTP/3 support
 - Show in documentation how to reuse connection returned from FETCH-RESOURCE
 - Many other documentation cleanups
+* Changes in 2.2.8
+- Export the readers GET-STATUS (CLIENT-STREAM), GET-STREAM (HTTP-STREAM-ERROR)
+  and GET-INTERNAL-ERROR (DECOMPRESSION-FAILED), and that condition.
+
 * Changes in 2.2.7
 - A stream that is closed while its last DATA frame is processed stays closed
   (MAYBE-END-STREAM failed on it).

@@ -14,6 +14,7 @@
   (vanilla-client-stream class)
   (vanilla-client-connection class)
   (client-stream class)
+  (get-status (accessor client-stream))
   (finish-stream restart)
   (header-collecting-mixin class)
   (client-http2-connection class)
