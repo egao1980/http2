@@ -108,7 +108,9 @@ the dispatcher."
 ;  (with-slots (private-key-file certificate-file) dispatcher)
   (restart-case
       (let ((listening-socket (usocket:socket-listen host port
-                                                     :reuse-address t
+                                                     ;; On Windows SO_REUSEADDR gives a second
+                                                     ;; listener the same port.
+                                                     :reuse-address (not (uiop:os-windows-p))
                                                      :backlog backlog
                                                      :element-type '(unsigned-byte 8))))
         (start-server-on-socket dispatcher listening-socket))
