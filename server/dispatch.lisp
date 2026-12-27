@@ -320,7 +320,12 @@ signalled."
             (progn
               (setf (get-network-stream connection) stream)
               (setup-connection connection)
-              (process-pending-frames connection nil #'parse-client-preface (length +client-preface-start+))
+              ;; A stream the client resets or breaks is closed; the others go on.
+              (handler-bind ((http-stream-error
+                               (lambda (e)
+                                 (declare (ignore e))
+                                 (invoke-restart 'http2/stream-overlay::close-stream))))
+                (process-pending-frames connection nil #'parse-client-preface (length +client-preface-start+)))
               (cleanup-connection connection))
           (end-of-file (e) (invoke-restart 'close-connection e))
           (communication-error (e) (invoke-restart 'close-connection e)))

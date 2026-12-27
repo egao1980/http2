@@ -86,9 +86,12 @@ when it is efficient (to prevent small frames).")
 (defun send-available-data (http-stream)
   "Send queued data to the peer, respecting the peer window size limit and frame size efficiency.
 
-Specifically, send data while either
-- they fit full frame and full frame window is open,
-- there are data to flush and they fit the window.
+Specifically, send data while the window is open and either
+- they fill a full frame,
+- there are data to flush.
+
+A window smaller than the frame gets a smaller frame: a peer with a small window
+opens it again only when it has consumed what it allows.
 
 When the stream is to be closed and all data are out, the last frame carries
 END_STREAM; with nothing left to send (an empty body, or one that was a whole
@@ -103,11 +106,11 @@ does not allow stay queued: a WINDOW_UPDATE sends them (APPLY-WINDOW-SIZE-INCREM
     and flush-mark = (get-flush-mark http-stream)
     and sent = nil
     with fill-pointer = (fill-pointer buffer)
-    for tentative-size = (min peer-frame-size (- fill-pointer offset)) ; how much can we write in one frame
+    for wanted-size = (min peer-frame-size (- fill-pointer offset)) ; how much can we write in one frame
+    for tentative-size = (min wanted-size available-window)         ; window allows that much
     while (and (plusp tentative-size)
-               (>= available-window tentative-size) ; window allows the frame
                (or (> flush-mark offset)             ; do not buffer flush data
-                   (= tentative-size peer-frame-size)))
+                   (= wanted-size peer-frame-size)))
     do
        (let ((end (and (get-to-close http-stream)
                        (= fill-pointer (+ offset tentative-size)))))
