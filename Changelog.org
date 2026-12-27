@@ -16,6 +16,8 @@
 - DRAIN-OUTPUT returns once at most ABOVE octets are left. It waited for all of
   them, so an odd window made frames of one octet, each with its own
   WINDOW_UPDATE, for the rest of a reply.
+- The poll server no longer blocks in accept after a signal (a GC, say) ended
+  poll early: it acted on the readiness flags of the call before.
 * Changes in 2.2.9
 - New DRAIN-OUTPUT (http2/stream-overlay): send what is queued on a stream and
   read frames until the peer's flow-control window lets it out. A server that
