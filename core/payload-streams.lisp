@@ -103,26 +103,27 @@ Return new START."
       (incf start size))))
 
 (defun drain-output (http-stream &key (above 0))
-  "Send what is queued on HTTP-STREAM, when that is more than ABOVE octets or ends
-the stream.  While the peer's flow-control window is closed, read and process
-frames of the connection until it is open.  True when all of it went out; NIL when
-the stream was closed first (the peer reset it).
+  "Send what is queued on HTTP-STREAM until at most ABOVE octets are left, or all
+of it when the stream is to end.  While the peer's flow-control window is closed,
+read and process frames of the connection until it is open.  True when that much
+went out; NIL when the stream was closed first (the peer reset it).
+
+With more to write, let ABOVE be a frame less one: what is left then goes out with
+the next data, not in a small frame of its own.
 
 Only for the thread that reads the connection.  Callbacks of any stream of the
 connection run inside this call.  An HTTP-STREAM-ERROR in a frame closes its
 stream and is not signalled; END-OF-FILE and a COMMUNICATION-ERROR are."
-  (let ((closing (http2/core::get-to-close http-stream)))
-    (cond
-      ((or closing
-           (> (fill-pointer (http2/core::get-output-buffer http-stream)) above))
-       (unless closing
-         (flush-stream-buffer http-stream nil))
-       (loop while (and (http2/core::data-pending-p http-stream)
-                        (not (eq (http2/core::get-state http-stream) 'http2/core::closed)))
-             do (handler-case (read-frame (get-connection http-stream))
-                  (http-stream-error () nil)))
-       (not (http2/core::data-pending-p http-stream)))
-      (t t))))
+  (flet ((due-p ()
+           (or (http2/core::get-to-close http-stream)
+               (> (fill-pointer (http2/core::get-output-buffer http-stream)) above))))
+    (when (and (due-p) (not (http2/core::get-to-close http-stream)))
+      (flush-stream-buffer http-stream nil))
+    (loop while (and (due-p)
+                     (not (eq (http2/core::get-state http-stream) 'http2/core::closed)))
+          do (handler-case (read-frame (get-connection http-stream))
+               (http-stream-error () nil)))
+    (not (due-p))))
 
 #+unused
 (define-condition http2-write-data-stall (warning)

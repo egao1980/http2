@@ -325,6 +325,8 @@ octets left in the queue."
     (is-drain '(t 100) 100)
     ;; An open window: sent, nothing is read.
     (is-drain '(t 0) 101)
+    ;; Few enough are left: they wait for more, not for the window.
+    (is-drain '(t 65) 65600)
     ;; 1000 octets over the window: both windows have to open.
     (is-drain '(t 0) 66535 (%frame-octets 8 0 0 0 4 0) (%frame-octets 8 1 0 0 4 0))
     (is-drain '(end-of-file 1000) 66535 (%frame-octets 8 0 0 0 4 0))
