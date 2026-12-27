@@ -23,6 +23,29 @@
         (is (= code 404))
         (is (search "Not found" response))))))
 
+(deftest poll-server-survives-interrupted-poll ()
+  "A signal (a GC, say) ends poll(2) early and leaves the readiness flags of the
+call before: the server took them for a new client and blocked in accept."
+  (let ((http2/server:*poll-timeout* 5)
+        (http2/server:*no-client-poll-timeout* 5))
+    (multiple-value-bind (dispatcher url)
+        (start 0 :dispatcher 'http2/server::detached-poll-dispatcher)
+      (unwind-protect
+           (usocket:with-client-socket (socket stream "127.0.0.1" (puri:uri-port url)
+                                               :element-type '(unsigned-byte 8))
+             (sleep 0.2)                ; the server waits for its first octets
+             (let ((server (find "HTTP/2 poll server" (sb-thread:list-all-threads)
+                                 :key #'sb-thread:thread-name :test #'equal)))
+               (loop repeat 5
+                     do (sb-thread:interrupt-thread server (lambda ()))
+                        (sleep 0.02)))
+             ;; No TLS: a server that still reads closes the connection.
+             (write-sequence (make-array 64 :element-type '(unsigned-byte 8)) stream)
+             (finish-output stream)
+             (is (usocket:wait-for-input socket :timeout 2 :ready-only t)
+                 "the server answers"))
+        (stop dispatcher)))))
+
 (define-exact-handler "/hello-world"
   (handler (foo :utf-8 nil)
     (with-open-stream (foo foo)

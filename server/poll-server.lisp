@@ -778,8 +778,11 @@ available), and run scheduled actions."
                   (when (and (zerop nread) signal)
                     (do-shut-down dispatcher "Shut down due to timeout")
                     (return))
-                  (process-client-sockets nread dispatcher)
-                  (maybe-process-new-client listening-socket ctx dispatcher))))))))))
+                  ;; -1: a signal ended the call, and the flags are those of
+                  ;; the call before.  Its "new client" would block in accept.
+                  (when (plusp nread)
+                    (process-client-sockets nread dispatcher)
+                    (maybe-process-new-client listening-socket ctx dispatcher)))))))))))
 
 (defun compute-poll-timeout-value (human-form)
   "Compute poll timeout from human readable value (seconds or :∞) to value accepted by
