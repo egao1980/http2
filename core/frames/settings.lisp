@@ -58,7 +58,9 @@ uses (the compression context), not our decoder."
         (dolist (s adjusted)
           (let ((callback (get-window-size-increment-callback s)))
             (when callback
-              (continue-long-write s callback (get-max-peer-frame-size connection))))))))
+              (continue-long-write s callback (get-max-peer-frame-size connection))))
+          (when (data-pending-p s)
+            (send-available-data s))))))
 
   (:method (connection (name (eql :max-frame-size)) value)
     (if (>= 16777215 value 16384)

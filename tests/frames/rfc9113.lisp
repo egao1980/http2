@@ -264,3 +264,87 @@ cut short: the rest waited for a WINDOW_UPDATE that sent nothing."
       (fiasco:is (= size (length (or (http2/core::get-body stream) #())))
                  "~D octets: all of it arrived (got ~D)" size
                  (length (or (http2/core::get-body stream) #()))))))
+
+;;; DRAIN-OUTPUT: a writer in the connection's own thread waits for the window.
+
+(fiasco:deftest small-window-gets-small-frames/test ()
+  "A window smaller than the queued frame is used, not waited for."
+  (multiple-value-bind (client server) (make-pair :stream-class 'window-collecting-stream)
+    (write-settings-frame server '((:initial-window-size . 100)))
+    (pump server client)
+    (let ((stream (open-request client)))
+      (write-sequence-to-stream stream (make-array 1000 :element-type '(unsigned-byte 8)
+                                                        :initial-element 7)
+                                0 1000)
+      (flush-stream-buffer stream t)
+      (loop repeat 20 do (pump client server) (pump server client))
+      (fiasco:is (= 1000 (length (http2/core::get-body (first (get-streams server))))))))
+  (multiple-value-bind (client server) (make-pair :stream-class 'window-collecting-stream)
+    (write-settings-frame server '((:initial-window-size . 0)))
+    (pump server client)
+    (let ((stream (open-request client)))
+      (write-sequence-to-stream stream (make-array 5 :element-type '(unsigned-byte 8)
+                                                     :initial-element 7)
+                                0 5)
+      (flush-stream-buffer stream t)
+      (fiasco:is (http2/core::data-pending-p stream))
+      (write-settings-frame server '((:initial-window-size . 10)))
+      (pump server client)
+      (fiasco:is (not (http2/core::data-pending-p stream)) "SETTINGS opens the window"))))
+
+(defclass blocking-server (server-http2-connection stream-based-connection-mixin) ())
+
+(defun %frame-octets (type stream-id &rest payload)
+  (list* 0 0 (length payload) type 0 0 0 0 stream-id payload))
+
+(defun %drain (size &rest frames)
+  "DRAIN-OUTPUT for SIZE octets on stream 1, with a 65535 octet window, when the
+peer sends FRAMES.  Returns its value, or the condition it signals, and the
+octets left in the queue."
+  (let* ((connection (make-instance 'blocking-server))
+         (stream (make-instance 'http2-stream :connection connection :stream-id 1
+                                              :state 'http2/core::half-closed/remote
+                                              :peer-window-size 65535)))
+    (setf (get-network-stream connection)
+          (make-two-way-stream
+           (flexi-streams:make-in-memory-input-stream (apply #'append frames))
+           (flexi-streams:make-in-memory-output-stream))
+          (http2/core::get-last-id-seen connection) 1
+          (get-streams connection) (list stream))
+    (write-sequence-to-stream stream (make-array size :element-type '(unsigned-byte 8)
+                                                      :initial-element 7)
+                              0 size)
+    (values (handler-case (http2/stream-overlay:drain-output stream :above 100)
+              (end-of-file () 'end-of-file))
+            (fill-pointer (http2/core::get-output-buffer stream)))))
+
+(fiasco:deftest drain-output/test ()
+  (flet ((is-drain (expected &rest args)
+           (fiasco:is (equal expected (multiple-value-list (apply #'%drain args))))))
+    ;; Few enough octets: they wait for more, nothing is read.
+    (is-drain '(t 100) 100)
+    ;; An open window: sent, nothing is read.
+    (is-drain '(t 0) 101)
+    ;; 1000 octets over the window: both windows have to open.
+    (is-drain '(t 0) 66535 (%frame-octets 8 0 0 0 4 0) (%frame-octets 8 1 0 0 4 0))
+    (is-drain '(end-of-file 1000) 66535 (%frame-octets 8 0 0 0 4 0))
+    ;; The peer resets the stream, with CANCEL or another code.
+    (is-drain '(nil 1000) 66535 (%frame-octets 3 1 0 0 0 8))
+    (is-drain '(nil 1000) 66535 (%frame-octets 3 1 0 0 0 0))))
+
+(fiasco:deftest server-survives-a-stream-error/test ()
+  "§5.4.2: a stream the client resets, with any code, or breaks closes alone."
+  (dolist (breaker (list (lambda (stream) (write-rst-stream-frame stream +internal-error+))
+                         (lambda (stream) (write-rst-stream-frame stream +no-error+))
+                         (lambda (stream) (write-window-update-frame stream 0))))
+    (let* ((client (make-instance 'pair-client))
+           (server (make-instance 'blocking-server))
+           (first (open-request client)))
+      (funcall breaker first)
+      (let ((second (open-request client)))
+        (http2/server::process-server-stream
+         (make-two-way-stream (flexi-streams:make-in-memory-input-stream (take-octets client))
+                              (flexi-streams:make-in-memory-output-stream))
+         :connection server)
+        (fiasco:is (= (http2/core::get-stream-id second) (http2/core::get-last-id-seen server))
+                   "the next request was read")))))

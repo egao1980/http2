@@ -25,6 +25,9 @@ Finish normally when either
 - peer closes connection (END-OF-FILE, CONNECTION-ERROR condition or CL+SSL::SSL-ERROR was signalled), or
 - JUST-PENDING was true, we are at a frame border and there is no additional input on the stream
 
+An HTTP-STREAM-ERROR closes only its stream: the restart CLOSE-STREAM goes on with
+the next frame.
+
 This is to be called on client when the initial request was send, or on server
 to serve requests.
 
@@ -50,7 +53,10 @@ May block."
            ((= size read)
             (multiple-value-setq
                 (frame-action size)
-              (funcall frame-action connection buffer)))
+              (restart-case (funcall frame-action connection buffer)
+                (close-stream ()
+                  :report "Go on with the next frame; the stream is closed"
+                  (values #'parse-frame-header 9)))))
            ;; The connection just closes without goaway
            ((and (zerop read) (equal frame-action #'parse-frame-header))
             (return))

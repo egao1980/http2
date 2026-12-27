@@ -42,6 +42,7 @@ It is also possible to treat HTTP/2 stream as an INPUT-STREAM. This will
 definitively block, so use in a client when you wait for data from single
 stream, but not for the server."
   (available-window-size function)
+  (drain-output function)
   (window-is-closed condition)
   (payload-output-stream class)
   (http2-stream-with-input-stream class))
@@ -101,15 +102,27 @@ Return new START."
       (setf (fill-pointer output-buffer) 0)
       (incf start size))))
 
-(defun wait-for-window-is-at-least-frame-size (connection http-stream)
-  (loop for allowed-window = (available-window-size http-stream connection)
-        for frame-size = (get-max-peer-frame-size connection)
-        while (> frame-size allowed-window)
-        do (read-frame connection)
-        #+nil(loop until
-                   (restart-case
+(defun drain-output (http-stream &key (above 0))
+  "Send what is queued on HTTP-STREAM, when that is more than ABOVE octets or ends
+the stream.  While the peer's flow-control window is closed, read and process
+frames of the connection until it is open.  True when all of it went out; NIL when
+the stream was closed first (the peer reset it).
 
-                       (read-again ())))))
+Only for the thread that reads the connection.  Callbacks of any stream of the
+connection run inside this call.  An HTTP-STREAM-ERROR in a frame closes its
+stream and is not signalled; END-OF-FILE and a COMMUNICATION-ERROR are."
+  (let ((closing (http2/core::get-to-close http-stream)))
+    (cond
+      ((or closing
+           (> (fill-pointer (http2/core::get-output-buffer http-stream)) above))
+       (unless closing
+         (flush-stream-buffer http-stream nil))
+       (loop while (and (http2/core::data-pending-p http-stream)
+                        (not (eq (http2/core::get-state http-stream) 'http2/core::closed)))
+             do (handler-case (read-frame (get-connection http-stream))
+                  (http-stream-error () nil)))
+       (not (http2/core::data-pending-p http-stream)))
+      (t t))))
 
 #+unused
 (define-condition http2-write-data-stall (warning)

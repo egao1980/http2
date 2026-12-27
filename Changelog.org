@@ -12,6 +12,19 @@
 - HTTP/3 support
 - Show in documentation how to reuse connection returned from FETCH-RESOURCE
 - Many other documentation cleanups
+* Changes in 2.2.9
+- New DRAIN-OUTPUT (http2/stream-overlay): send what is queued on a stream and
+  read frames until the peer's flow-control window lets it out. A server that
+  writes in the connection's own thread waits with it, instead of queueing up to
+  the limit of 1 MiB (http-server-protocol#157).
+- Queued data go out as far as the window allows. A window smaller than the
+  frame held them back, for ever when the peer's initial window is that small.
+- A larger SETTINGS_INITIAL_WINDOW_SIZE sends what the old one held back.
+- A stream error on a server closes its stream only (RFC 9113 5.4.2). A client's
+  RST_STREAM with a code other than CANCEL was an unhandled error in the
+  connection's thread: the debugger, or the end of the process.
+- CREATE-SERVER on Windows: a port in use is an error, not a second listener.
+
 * Changes in 2.2.8
 - Export the readers GET-STATUS (CLIENT-STREAM), GET-STREAM (HTTP-STREAM-ERROR)
   and GET-INTERNAL-ERROR (DECOMPRESSION-FAILED), and that condition.
