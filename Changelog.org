@@ -12,6 +12,10 @@
 - HTTP/3 support
 - Show in documentation how to reuse connection returned from FETCH-RESOURCE
 - Many other documentation cleanups
+* Changes in 2.2.11
+- SEND-AVAILABLE-DATA accepts the -1 flush-mark sentinel of a fresh stream
+  and of a stream after a send. The declared type excluded it, so Miser
+  signalled a type error before writing any data (http2#35).
 * Changes in 2.2.10
 - DRAIN-OUTPUT returns once at most ABOVE octets are left. It waited for all of
   them, so an odd window made frames of one octet, each with its own

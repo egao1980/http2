@@ -57,7 +57,7 @@ data and signals further."
 (defvar *default-stream-buffer-size* 64
   "Buffer size for buffers. Default is very small to prevent excessive allocation.")
 
-(declaim (ftype (function (t) (integer 0 #.array-dimension-limit)) get-flush-mark)
+(declaim (ftype (function (t) (integer -1 #.array-dimension-limit)) get-flush-mark)
          (ftype (function (t) octet-vector) get-output-buffer))
 
 (defclass buffered-stream (flow-control-mixin)
