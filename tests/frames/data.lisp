@@ -61,3 +61,18 @@
                 (@ (20 4)
                    (write-sequence-to-stream test-stream #(1 2 3 4 5 6 7 8 9 10) 0 10)
                    (flush-stream-buffer test-stream nil))))))
+
+(fiasco:deftest flush-mark-sentinel/test ()
+  "An empty stream and a multi-frame send accept the default and restored
+flush mark sentinel, which Miser checks against the declared FTYPE."
+  (let ((empty-stream (make-instance 'http2-stream
+                                     :connection (make-instance 'server-http2-connection)
+                                     :stream-id 1)))
+    (fiasco:is (eq t (send-available-data empty-stream))))
+  (fiasco:is (equalp
+              '(4 4 :end-stream)
+              (test-buffered-frame-output 20 4
+                                          (lambda (stream)
+                                            (write-sequence-to-stream stream #(1 2 3 4 5 6 7 8) 0 8)
+                                            ;; The send above restores the flush mark to -1.
+                                            (fiasco:is (eq t (send-available-data stream))))))))
