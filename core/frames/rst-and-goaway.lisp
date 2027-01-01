@@ -126,9 +126,10 @@ continue."
                :debug-data data
                :medium connection))))
 
-(defun send-go-away-no-error (connection debug)
+(defun send-go-away-no-error (connection debug
+                              &optional (last-stream-id (get-last-id-seen connection)))
   (write-goaway-frame connection
-                      0             ; fixme: last processed stream
+                      last-stream-id
                       +no-error+
                       (map 'vector 'char-code debug))
   (handler-case (flush-http2-data connection)

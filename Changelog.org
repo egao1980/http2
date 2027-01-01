@@ -15,7 +15,6 @@
 ** Use shut-down flag in the threaded dispatcher as well
 - Promote interrupt-based method to all detached dispatchers,
 - Actually handle stopping in threaded dispatcher thread,
-- Possibly stop the clients of threaded dispatcher
 
 * Changes in 2.2
 - a48b62c * master Optionally do not catch header errors.
@@ -84,6 +83,9 @@
 - Remove dependency on let-over-lambda
 - Add POST-SHUT-DOWN generic function
 - STOP takes new parameter WAIT.
+- STOP of a threaded server ends its connections as well: sends go-away, and
+  closes them after *CONNECTION-STOP-TIMEOUT* seconds at latest.
+- Go-away frame sent on shut down contains the last processed stream.
 - Smaller scheduler fixes, including factoring to a separate package..
 - Pooled class optimization (?)
 - more packages in general, and data moved from payload-streams to data.lisp

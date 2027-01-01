@@ -408,6 +408,7 @@ found responses on any request.
   (start function)
   (run function)
   (stop function)
+  (*connection-stop-timeout* variable)
   (setup-connection generic-function)
   (cleanup-connection generic-function))
 
@@ -474,7 +475,13 @@ wrapper over START that cannot be customized."
   (apply 'start port :dispatcher 'tls-threaded-dispatcher pars))
 
 (defun stop (&optional (server (car *servers*)) wait)
-  "Stop a server and remove it from list of servers."
+  "Stop a server and remove it from list of servers.
+
+If WAIT is true, return only after the server thread is gone.
+
+A threaded server also ends its connections: each gets a go-away frame and
+*CONNECTION-STOP-TIMEOUT* seconds to finish, then its socket is shut down. This is
+done in background unless WAIT is true."
   (cond
     ((null server)
      (warn "No running server to stop"))
@@ -491,7 +498,8 @@ wrapper over START that cannot be customized."
   ;; TODO: does it work for non-sbcl lisps? As in "implementation-defined" note
   ;; in the doc of destroy-thread.
   (bordeaux-threads:destroy-thread  (get-thread dispatcher))
-  (when wait (bordeaux-threads:join-thread   (get-thread dispatcher))))
+  ;; Joining a destroyed thread signals an error on SBCL.
+  (when wait (ignore-errors (bordeaux-threads:join-thread   (get-thread dispatcher)))))
 
 
 (defsection @server-reference

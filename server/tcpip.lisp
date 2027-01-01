@@ -46,6 +46,7 @@ DISPATCHER should be something with slots ...
   (poll function)
   (set-fd-slot function)
   (add-socket-to-fdset% function)
+  (wait-for-fd function)
   (call-with-fdset function)
   (call-with-poll-info function)
   (get-fdset generic-function)
@@ -141,6 +142,14 @@ Otherwise signal an error."
 (defun add-socket-to-fdset% (fdset socket fd-idx)
   ;; TODO: rename to ADD-SOCKET-TO-FDSET when the name is free
   (set-fd-slot fdset socket  (logior c-pollerr c-pollhup c-pollnval c-pollin) fd-idx))
+
+(defun wait-for-fd (fd timeout)
+  "Wait up to TIMEOUT milliseconds for FD to have something to read (data, end of
+file or an error). Return true if it has."
+  (with-foreign-object (fdset '(:struct pollfd))
+    (add-socket-to-fdset% fdset fd 0)
+    (plusp (checked-syscall (lambda (res) (or (not (minusp res)) (= eintr (errno))))
+                            #'poll% fdset 1 timeout))))
 
 (defvar *fdset-size* 10
   "Size of the fdset - that, is, maximum number of concurrent clients.")

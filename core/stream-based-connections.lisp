@@ -9,7 +9,8 @@
   (stream-based-connection-mixin class)
   (get-scheduler generic-function)
   (get-lock generic-function)
-  (process-pending-frames function))
+  (process-pending-frames function)
+  (wait-for-frame generic-function))
 
 #+unused
 (defun write-frame-header (stream length type flags http-stream R)
@@ -18,6 +19,15 @@
    (write-frame-header-to-vector
     (make-octet-buffer 9) 0 length type flags (get-stream-id http-stream) R)
    stream))
+
+(defgeneric wait-for-frame (connection frame-action)
+  (:documentation
+   "Called by PROCESS-PENDING-FRAMES before it reads the next frame header or the
+client preface; FRAME-ACTION is the function that is to parse it.
+
+Return false to stop processing of the frames. Specialized to stop connections of
+a threaded server.")
+  (:method (connection frame-action) t))
 
 (defun process-pending-frames (connection &optional just-pending (initial-action #'parse-frame-header) (initial-size 9))
   "@FRAME-HANDLER built atop CL streams.
@@ -47,6 +57,10 @@ May block."
               (not (eql #'parse-frame-header frame-action)))
     do
        (ignore-errors (force-output stream))
+       (when (and (or (eql frame-action #'parse-frame-header)
+                      (eql frame-action #'parse-client-preface))
+                  (not (wait-for-frame connection frame-action)))
+         (return))
        (let* ((buffer (cond ((= size 9) header-buf)
                             (t (make-octet-buffer size))))
               (read (read-sequence buffer stream :end size)))
